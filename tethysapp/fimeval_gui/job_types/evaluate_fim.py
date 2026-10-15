@@ -30,6 +30,12 @@ def _make_s3_client(s3_config):
 # Overridable per deployment (e.g. a non-CONUS region) via env var.
 TARGET_CRS = os.environ.get('FIMEVAL_TARGET_CRS', 'EPSG:5070')
 
+# BE49: let GDAL rebuild a missing or corrupt .shx index for the AOI shapefile
+# instead of failing the whole run ("Unable to open ... .shx"). The API rejects
+# bundles that lack the .shx outright; this covers a damaged one. A deployment
+# may still override it (setdefault).
+os.environ.setdefault('SHAPE_RESTORE_SHX', 'YES')
+
 
 def _extract_failure_reason(captured_output: str) -> str:
     """Pull the meaningful failure line(s) out of fimeval's captured stdout.
