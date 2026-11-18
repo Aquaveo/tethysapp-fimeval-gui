@@ -34,7 +34,17 @@
 .dropzone-browse {
   color: var(--color-link);
   font-weight: 600;
+  /* Rendered as a <button> so "browse folder" can open its own picker; keep
+     the inline-link look. */
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
 }
+.dropzone-browse:hover { text-decoration: underline; }
 .dropzone-input {
   display: none;
 }

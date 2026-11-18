@@ -4,6 +4,7 @@ import {
   expandFiles,
   collectEntryFiles,
   missingShapefileParts,
+  expandDropped,
   type DirLikeEntry,
 } from './expandInputs';
 
@@ -129,5 +130,44 @@ describe('missingShapefileParts', () => {
 
   it('treats an empty selection as missing everything', () => {
     expect(missingShapefileParts([])).toEqual(['.shp', '.shx', '.dbf', '.prj']);
+  });
+});
+
+describe('expandDropped — drag-and-drop items', () => {
+  // Stand-ins for DataTransferItem: a folder item exposes an entry tree, a
+  // plain file item only a File.
+  const fileItem = (f: File) => ({ kind: 'file', webkitGetAsEntry: () => null, getAsFile: () => f });
+  const folderItem = (name: string, files: File[]) => ({
+    kind: 'file',
+    getAsFile: () => null,
+    webkitGetAsEntry: () => {
+      let served = false;
+      return {
+        isFile: false, isDirectory: true, name,
+        createReader: () => ({
+          readEntries: (ok: (e: DirLikeEntry[]) => void) => {
+            if (served) { ok([]); return; }
+            served = true;
+            ok(files.map((f) => ({ isFile: true, isDirectory: false, name: f.name, file: (cb: (x: File) => void) => cb(f) })));
+          },
+        }),
+      };
+    },
+  });
+
+  it('expands dropped folders and files together, filtering by extension', async () => {
+    const items = [
+      folderItem('cands', [file('c1.tif'), file('junk.xml')]),
+      fileItem(file('c2.tiff')),
+      fileItem(file('notes.txt')),
+    ];
+    const res = await expandDropped(items, RASTER);
+    expect(res.files.map((f) => f.name).sort()).toEqual(['c1.tif', 'c2.tiff']);
+    expect(res.skipped.sort()).toEqual(['junk.xml', 'notes.txt']);
+  });
+
+  it('ignores non-file items (e.g. dragged text)', async () => {
+    const res = await expandDropped([{ kind: 'string', webkitGetAsEntry: () => null, getAsFile: () => null }], RASTER);
+    expect(res).toEqual({ files: [], skipped: [] });
   });
 });

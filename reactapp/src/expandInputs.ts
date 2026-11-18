@@ -121,3 +121,29 @@ export function missingShapefileParts(files: File[]): string[] {
   const present = new Set(files.map((f) => f.name.toLowerCase().slice(f.name.lastIndexOf('.'))));
   return REQUIRED_SHAPEFILE_PARTS.filter((ext) => !present.has(ext));
 }
+
+/** The slice of DataTransferItem that drag-and-drop needs (structural, for tests). */
+export interface DropItemLike {
+  kind: string;
+  webkitGetAsEntry: () => DirLikeEntry | null;
+  getAsFile: () => File | null;
+}
+
+/**
+ * Expand the items of a drop event: dropped folders are walked, dropped files
+ * (incl. .zip) pass to expandFiles. Non-file items (dragged text) are ignored.
+ */
+export async function expandDropped(items: DropItemLike[], accept: string[]): Promise<ExpandResult> {
+  const raw: File[] = [];
+  for (const item of items) {
+    if (item.kind !== 'file') continue;
+    const entry = item.webkitGetAsEntry();
+    if (entry) {
+      raw.push(...(await collectEntryFiles(entry)));
+    } else {
+      const f = item.getAsFile();
+      if (f) raw.push(f);
+    }
+  }
+  return expandFiles(raw, accept);
+}

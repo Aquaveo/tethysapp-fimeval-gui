@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import Dropzone from './Dropzone';
+import { missingShapefileParts } from './expandInputs';
 import { presignUpload, putFile, submitJob, SubmitTooLargeError, type TooLargeInfo } from './api';
 import { parseHandoff } from './handoffState';
 import {
@@ -128,7 +129,9 @@ export default function NewEvaluation() {
   const bp = validateBootstrapForm(bpForm, subMethod);
   // Only bootstrap sends the knobs; the other methods ignore them server-side too.
   const bootstrapPayload = isBootstrap ? bp.payload : undefined;
-  const hasShp = boundary.some((f) => f.name.toLowerCase().endsWith('.shp'));
+  // FE43: a shapefile is a bundle — require .shp/.shx/.dbf/.prj before Run.
+  const missingParts = missingShapefileParts(boundary);
+  const bundleComplete = missingParts.length === 0;
 
   // BE37 benchmark-input validation (block before upload).
   const benchmarkBmError = benchmark && !hasBmToken(benchmark.name)
@@ -146,7 +149,7 @@ export default function NewEvaluation() {
     && candidates.length > 0 && !candidateBmError;
   // In reuse mode we can't add a boundary (no upload step), so AOI is only valid
   // if the reused run already has one.
-  const step2Valid = (reuseMode ? (!isAOI || reuseHasBoundary) : (!isAOI || hasShp))
+  const step2Valid = (reuseMode ? (!isAOI || reuseHasBoundary) : (!isAOI || bundleComplete))
     && (!isBootstrap || bp.payload !== null);
 
   const addCandidates = (files: File[]) => setCandidates((p) => mergeUnique(p, files));
@@ -313,8 +316,8 @@ export default function NewEvaluation() {
             )}
 
             <span className="ne-label">Candidate raster(s)</span>
-            <Dropzone label="Drop one or more .tif here" multiple accept={['.tif', '.tiff']}
-              onAccepted={addCandidates} />
+            <Dropzone label="Drop .tif files, a folder or a .zip here" multiple
+              accept={['.tif', '.tiff']} allowFolders onAccepted={addCandidates} />
             {candidates.length > 0 && (
               <div className="ne-chips">
                 {candidates.map((f, i) => (
@@ -440,8 +443,8 @@ export default function NewEvaluation() {
             {isAOI && !reuseMode && (
               <div className="ne-aoi">
                 <span className="ne-label">AOI boundary shapefile (all parts)</span>
-                <Dropzone label="Drop the shapefile parts (.shp, .shx, .dbf, .prj…)" multiple
-                  accept={SHAPEFILE_EXTS} onAccepted={addBoundary} />
+                <Dropzone label="Drop the shapefile parts, a folder or a .zip here" multiple
+                  accept={SHAPEFILE_EXTS} allowFolders onAccepted={addBoundary} />
                 {boundary.length > 0 && (
                   <div className="ne-chips">
                     {boundary.map((f, i) => (
@@ -453,8 +456,14 @@ export default function NewEvaluation() {
                     ))}
                   </div>
                 )}
-                {!hasShp && (
-                  <p className="ne-hint">Select all parts — a <strong>.shp</strong> file is required.</p>
+                {!bundleComplete && (
+                  <p className={'ne-hint' + (boundary.length > 0 ? ' ne-hint-err' : '')}>
+                    {boundary.length === 0
+                      ? 'A shapefile is a bundle: .shp, .shx, .dbf and .prj are all required.'
+                      : <>Bundle incomplete — missing {missingParts.map((p, i) => (
+                          <span key={p}>{i > 0 && ', '}<strong>{p}</strong></span>
+                        ))}.</>}
+                  </p>
                 )}
               </div>
             )}
