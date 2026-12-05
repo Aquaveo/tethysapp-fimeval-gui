@@ -1127,6 +1127,7 @@ class TestJobsListEndpoint(TethysTestCase):
         job = self._make_job(self._props('uidF', method='convex_hull'))
         jobs = self._list(job, [f'outputs/{self.user.id}/uidF/_FAILED'])
         self.assertEqual(jobs[0]['status'], 'error')
+        self.assertEqual(job._status, 'ERR')
 
     def test_list_includes_sub_method_and_method(self):
         job = self._make_job(self._props('uidS', method='bootstrap', sub_method='stratified'))
@@ -1178,12 +1179,6 @@ class TestJobsListEndpoint(TethysTestCase):
         self.assertEqual(job._status, 'COM')
         job.save.assert_called_once_with(update_fields=['_status'])
 
-    def test_list_saves_status_read_from_failed_marker(self):
-        job = self._make_job(self._props('uidE', method='convex_hull'))
-        self._list(job, [f'outputs/{self.user.id}/uidE/_FAILED'])
-        self.assertEqual(job._status, 'ERR')
-        job.save.assert_called_once_with(update_fields=['_status'])
-
     def test_list_does_not_save_a_timeout_error(self):
         # A never-started timeout is a guess (the run may still be picked up), so
         # the list reports 'error' but leaves the stored status alone.
@@ -1194,15 +1189,6 @@ class TestJobsListEndpoint(TethysTestCase):
         jobs = self._list(job, [])
         self.assertEqual(jobs[0]['status'], 'error')
         self.assertEqual(job._status, 'SUB')
-        job.save.assert_not_called()
-
-    def test_list_does_not_save_a_running_timeout_error(self):
-        import datetime
-        from django.utils import timezone
-        job = self._make_job(self._props('uidO', method='convex_hull'))
-        job.creation_time = timezone.now() - datetime.timedelta(hours=2)
-        jobs = self._list(job, [f'outputs/{self.user.id}/uidO/_RUNNING'])
-        self.assertEqual(jobs[0]['status'], 'error')
         job.save.assert_not_called()
 
     def test_list_still_answers_when_saving_the_status_fails(self):

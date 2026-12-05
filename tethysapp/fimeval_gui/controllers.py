@@ -831,20 +831,6 @@ _TETHYS_TO_STATUS = {
 }
 
 
-_STATUS_TO_TETHYS = {'complete': 'COM', 'error': 'ERR'}
-
-
-def _save_terminal_status(job, status):
-    """Persist a terminal state read from the worker's _SUCCESS / _FAILED marker,
-    so later Runs-list polls skip the S3 checks for this run. Only marker-backed
-    states are saved: a timeout is a guess, and a slow run can still finish."""
-    job._status = _STATUS_TO_TETHYS[status]
-    try:
-        job.save(update_fields=['_status'])
-    except DatabaseError as exc:
-        logger.warning('Could not save status %s for job %s: %s', status, job.id, exc)
-
-
 def _run_numbers(jobs, user):
     """Per-user run number (oldest = 1) keyed by job id. The shared
     tethys_compute_tethysjob PK is global, so it can't be the visible label."""
@@ -875,13 +861,18 @@ def _list_user_jobs(request):
         props = j.extended_properties or {}
         created = getattr(j, 'creation_time', None)
         # Tethys leaves the stored status at 'submitted', so resolve it from the
-        # worker's S3 markers and save the result once a marker settles it.
-        # shortcut: a run that only timed out (no marker) is re-checked on every poll;
-        # save it too if such runs pile up.
+        # worker's S3 markers and save it once a marker settles it, so later polls
+        # skip S3. A timeout is only a guess (a slow run can still finish): not saved.
+        # shortcut: a run that only timed out is re-checked on every poll; save it too
+        # if such runs pile up.
         raw = _TETHYS_TO_STATUS.get(getattr(j, '_status', None), 'submitted')
         status, timed_out, never_started = _resolve_marker_status(raw, j, props, get_storage)
-        if status != raw and status in _STATUS_TO_TETHYS and not (timed_out or never_started):
-            _save_terminal_status(j, status)
+        if status != raw and status in ('complete', 'error') and not (timed_out or never_started):
+            j._status = 'COM' if status == 'complete' else 'ERR'
+            try:
+                j.save(update_fields=['_status'])
+            except DatabaseError as exc:
+                logger.warning('Could not save status %s for job %s: %s', status, j.id, exc)
         out.append({
             'job_id': j.id,
             'method': props.get('method'),
