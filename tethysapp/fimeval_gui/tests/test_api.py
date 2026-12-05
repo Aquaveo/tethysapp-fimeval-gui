@@ -437,6 +437,20 @@ class TestSubmitEndpoint(TethysTestCase):
         self.assertEqual(response.status_code, 202)
         self.assertTrue(self.mock_job.extended_properties.get('run_id'))
 
+    def test_submit_retries_create_job_after_workspace_race(self):
+        # Two first submissions from one user can race on the workspace mkdir;
+        # the retry finds the folder and the submit still succeeds.
+        self._put_upload('u_race')
+        create_job = self.mock_app.get_job_manager.return_value.create_job
+        create_job.side_effect = [FileExistsError('workspace'), self.mock_job]
+        with patch(
+            'tethysapp.fimeval_gui.controllers._estimate_working_pixels',
+            return_value={'pixels': 1000, 'fit_resolution_m': 1.0},
+        ):
+            response = self._submit('u_race')
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(create_job.call_count, 2)
+
     def test_submit_accepts_each_valid_sub_method(self):
         for sm in ('random', 'systematic', 'stratified'):
             self._put_upload(f'u_{sm}')

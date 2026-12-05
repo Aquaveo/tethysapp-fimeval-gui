@@ -770,12 +770,18 @@ def api_jobs_submit(request):
     from tethysapp.fimeval_gui.job_types import REGISTRY
 
     job_manager = App.get_job_manager()
-    job = job_manager.create_job(
+    job_kwargs = dict(
         name=f'evaluate_fim_{upload_id}',
         user=request.user,
         job_type=DaskJob,
         scheduler=scheduler,
     )
+    try:
+        job = job_manager.create_job(**job_kwargs)
+    except FileExistsError:
+        # Tethys creates the user's workspace with exists()-then-mkdir(), so two
+        # first submissions racing on one pod raise here; the folder exists now.
+        job = job_manager.create_job(**job_kwargs)
     # Per-run output namespace so re-evaluating the same upload (new method /
     # sampling) doesn't collide with or read back a prior run's results.
     run_id = uuid.uuid4().hex
