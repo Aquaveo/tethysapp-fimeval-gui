@@ -1046,17 +1046,22 @@ class TestJobsListEndpoint(TethysTestCase):
         return job
 
     def _list(self, job, marker_keys):
+        return self._list_jobs([job], marker_keys)[0]
+
+    def _list_jobs(self, jobs, marker_keys):
+        """GET the list; returns (rows, the patched _get_storage mock)."""
         mock_storage = MagicMock()
         # Marker resolution probes exact keys via etag(); a key "exists" iff it's
         # in marker_keys (None otherwise, matching S3Storage.etag on a 404).
         present = set(marker_keys)
         mock_storage.etag.side_effect = lambda k: 'etag' if k in present else None
         with patch('tethysapp.fimeval_gui.controllers.App') as MockApp, \
-             patch('tethysapp.fimeval_gui.controllers._get_storage', return_value=mock_storage):
-            MockApp.get_job_manager.return_value.list_jobs.return_value = [job]
+             patch('tethysapp.fimeval_gui.controllers._get_storage',
+                   return_value=mock_storage) as get_storage:
+            MockApp.get_job_manager.return_value.list_jobs.return_value = jobs
             response = self.client.get('/apps/fimeval-gui/api/jobs/')
         self.assertEqual(response.status_code, 200)
-        return json.loads(response.content)['jobs']
+        return json.loads(response.content)['jobs'], get_storage
 
     def _props(self, upload_id, **extra):
         p = {'upload_id': upload_id, 'user_id': str(self.user.id)}
@@ -1122,6 +1127,7 @@ class TestJobsListEndpoint(TethysTestCase):
         job = self._make_job(self._props('uidF', method='convex_hull'))
         jobs = self._list(job, [f'outputs/{self.user.id}/uidF/_FAILED'])
         self.assertEqual(jobs[0]['status'], 'error')
+        self.assertEqual(job._status, 'ERR')
 
     def test_list_includes_sub_method_and_method(self):
         job = self._make_job(self._props('uidS', method='bootstrap', sub_method='stratified'))
@@ -1164,6 +1170,50 @@ class TestJobsListEndpoint(TethysTestCase):
         newer_run_success = f'outputs/{self.user.id}/uidLegacy/deadbeef/_SUCCESS'
         jobs = self._list(job, [newer_run_success])
         self.assertNotEqual(jobs[0]['status'], 'complete')
+
+    def test_list_saves_status_read_from_success_marker(self):
+        # Once a marker settles a run, it is persisted so later polls skip S3.
+        job = self._make_job(self._props('uidC', method='convex_hull'))
+        jobs = self._list(job, [f'outputs/{self.user.id}/uidC/_SUCCESS'])
+        self.assertEqual(jobs[0]['status'], 'complete')
+        self.assertEqual(job._status, 'COM')
+        job.save.assert_called_once_with(update_fields=['_status'])
+
+    def test_list_does_not_save_a_timeout_error(self):
+        # A never-started timeout is a guess (the run may still be picked up), so
+        # the list reports 'error' but leaves the stored status alone.
+        import datetime
+        from django.utils import timezone
+        job = self._make_job(self._props('uidT', method='convex_hull'))
+        job.creation_time = timezone.now() - datetime.timedelta(hours=1)
+        jobs = self._list(job, [])
+        self.assertEqual(jobs[0]['status'], 'error')
+        self.assertEqual(job._status, 'SUB')
+        job.save.assert_not_called()
+
+    def test_list_still_answers_when_saving_the_status_fails(self):
+        from django.db import DatabaseError
+        job = self._make_job(self._props('uidX', method='convex_hull'))
+        job.save.side_effect = DatabaseError('gone')
+        jobs = self._list(job, [f'outputs/{self.user.id}/uidX/_SUCCESS'])
+        self.assertEqual(jobs[0]['status'], 'complete')
+
+    def test_list_skips_s3_for_a_saved_terminal_status(self):
+        job = self._make_job(self._props('uidD', method='convex_hull'))
+        job._status = 'COM'
+        jobs, get_storage = self._list_jobs([job], [])
+        self.assertEqual(jobs[0]['status'], 'complete')
+        get_storage.assert_not_called()
+        job.save.assert_not_called()
+
+    def test_list_builds_one_storage_client_per_request(self):
+        jobs = []
+        for jid in (7, 8, 9):
+            job = self._make_job(self._props(f'uid{jid}', method='convex_hull'))
+            job.id = jid
+            jobs.append(job)
+        _, get_storage = self._list_jobs(jobs, [])
+        get_storage.assert_called_once_with()
 
 
 class TestOutputsEndpoint(TethysTestCase):

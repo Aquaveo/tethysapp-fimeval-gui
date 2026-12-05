@@ -1,4 +1,5 @@
 import csv
+import functools
 import io
 import json as json_module
 import logging
@@ -12,6 +13,7 @@ import zipfile
 
 from botocore.exceptions import BotoCoreError, ClientError
 from distributed import Client, Future
+from django.db import DatabaseError
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -850,17 +852,27 @@ def _list_user_jobs(request):
         logger.error('list_jobs failed: %s', exc)
         return JsonResponse({'error': 'could not list jobs'}, status=503)
 
+    # One S3 client for the whole list, built only if some run needs a marker read.
+    get_storage = functools.cache(_get_storage)
     out = []
     for j in jobs:
         if getattr(j, 'user', None) != request.user:
             continue
         props = j.extended_properties or {}
         created = getattr(j, 'creation_time', None)
-        # Resolve the real terminal state from the worker's S3 markers — the stored
-        # DaskJob status stays 'submitted' forever, so the list would otherwise never
-        # advance to Completed/Error the way the single-job endpoint does.
+        # Tethys leaves the stored status at 'submitted', so resolve it from the
+        # worker's S3 markers and save it once a marker settles it, so later polls
+        # skip S3. A timeout is only a guess (a slow run can still finish): not saved.
+        # shortcut: a run that only timed out is re-checked on every poll; save it too
+        # if such runs pile up.
         raw = _TETHYS_TO_STATUS.get(getattr(j, '_status', None), 'submitted')
-        status, _, _ = _resolve_marker_status(raw, j, props)
+        status, timed_out, never_started = _resolve_marker_status(raw, j, props, get_storage)
+        if status != raw and status in ('complete', 'error') and not (timed_out or never_started):
+            j._status = 'COM' if status == 'complete' else 'ERR'
+            try:
+                j.save(update_fields=['_status'])
+            except DatabaseError as exc:
+                logger.warning('Could not save status %s for job %s: %s', status, j.id, exc)
         out.append({
             'job_id': j.id,
             'method': props.get('method'),
@@ -891,12 +903,13 @@ _JOB_TIMEOUT_SECONDS = _env_int('FIMEVAL_JOB_TIMEOUT_SECONDS', 30 * 60)
 _JOB_START_TIMEOUT_SECONDS = _env_int('FIMEVAL_JOB_START_TIMEOUT_SECONDS', 120)
 
 
-def _resolve_marker_status(status, job, props):
+def _resolve_marker_status(status, job, props, get_storage=None):
     """Resolve a non-terminal status against the S3 markers the worker writes
     (_RUNNING / _SUCCESS / _FAILED) and the wall-clock timeouts. Shared by the
     single-job status endpoint and the Runs-list endpoint so both report the real
     terminal state (not a stale 'submitted'). Storage is built lazily — only a
-    non-terminal status needs a marker read. Returns
+    non-terminal status needs a marker read — by ``get_storage`` when given (the
+    Runs list passes one that builds a single client per request). Returns
     ``(status, timed_out, never_started)``."""
     if status in ('running', 'submitted', 'queued'):
         upload_id = props.get('upload_id')
@@ -904,7 +917,7 @@ def _resolve_marker_status(status, job, props):
         if upload_id and user_id:
             prefix = _output_prefix(user_id, upload_id, props.get('run_id'))
             try:
-                storage = _get_storage()
+                storage = (get_storage or _get_storage)()
                 # Probe the exact marker keys the worker writes (<prefix>_RUNNING /
                 # _SUCCESS / _FAILED) rather than listing the whole prefix. Two
                 # reasons: (1) the Runs list resolves every job on each poll, and
