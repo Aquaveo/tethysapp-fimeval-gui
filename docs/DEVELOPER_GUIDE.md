@@ -4,8 +4,9 @@ For the developer taking over this app. Read this first; it tells you what the
 app is, how it is put together, how to run it, and how work gets done here. It
 links to the deeper docs rather than repeating them.
 
-> Sections 7–12 (deployment, process, in-flight work, roadmap, gotchas,
-> appendix) are tracked separately as FIMEVAL-BE54 and are still being written.
+> Written in December 2026 by the outgoing developer (last day 2026-12-17).
+> Facts marked "as of" were checked on that date; re-check them before relying
+> on them.
 
 ## Contents
 
@@ -15,12 +16,12 @@ links to the deeper docs rather than repeating them.
 4. [Architecture](#4-architecture)
 5. [Local development setup](#5-local-development-setup)
 6. [Day-to-day workflow](#6-day-to-day-workflow)
-7. Deployment (CIROH) — *coming (BE54)*
-8. Tickets and process — *coming (BE54)*
-9. Current state and in-flight work — *coming (BE54)*
-10. Roadmap and backlog — *coming (BE54)*
-11. Known issues and gotchas — *coming (BE54)*
-12. Appendix — *coming (BE54)*
+7. [Deployment (CIROH)](#7-deployment-ciroh)
+8. [Tickets and process](#8-tickets-and-process)
+9. [Current state and in-flight work](#9-current-state-and-in-flight-work)
+10. [Roadmap and backlog](#10-roadmap-and-backlog)
+11. [Known issues and gotchas](#11-known-issues-and-gotchas)
+12. [Appendix](#12-appendix)
 
 ---
 
@@ -72,8 +73,8 @@ Design specs and implementation plans for individual features are in
 
 | Role | Who / how to reach | What they do for this app |
 |------|-------------------|---------------------------|
-| Aquaveo project lead / architect | ‹fill in› | Reviews and **merges** PRs (the developer does not merge their own), sets priorities |
-| CIROH portal / DevOps | ‹fill in› | Builds and deploys the app to the CIROH portal; owns the Kubernetes/Helm deployment and the Dask cluster there |
+| Aquaveo project lead / architect | Nathan Swain (GitHub `swainn`) | Reviews and **merges** PRs (the developer does not merge their own), sets priorities |
+| CIROH portal / DevOps | Giovanni ("Gio", GitHub `romer8`) | Builds and deploys the app to the CIROH portal; owns the Kubernetes/Helm deployment and the Dask cluster there |
 | Science owners (SDML lab, Univ. of Alabama) | See README "Contact" | Own the fimeval library, the methods and the metrics; test the app and file feature requests |
 | FIMbench developer | ‹fill in› | Owns the FIMbench app that hands benchmarks to FIMeval (§3) |
 
@@ -358,3 +359,295 @@ status-endpoint classes; run a single class while iterating, e.g.
   app and report it to the SDML team.
 - Ticket numbers (FIMEVAL-FE##/BE##) come from the tracker; check it for the
   next free number rather than guessing (§8).
+
+---
+
+## 7. Deployment (CIROH)
+
+### How production is put together
+
+- **Where it runs.** `https://fimeval.tethys.ciroh.org` is a **standalone,
+  single-app Tethys portal** on the CIROH Kubernetes cluster (namespace
+  `cirohportal`). It has its own database (`tethys_platform_fimeval`), its own
+  in-cluster Dask cluster, and scales to zero with KEDA when idle, so the first
+  request after a quiet spell is a **cold start** (tens of seconds; the very
+  first request may time out — reload).
+- **Sign-in.** Users sign in through the CIROH portal (`tethys.ciroh.org`,
+  OpenID Connect, backed by HydroShare accounts). FIMeval and FIMbench are
+  separate sites with separate sessions; identity is shared, sessions are not.
+- **Storage.** The shared CIROH assets bucket on AWS S3. The pods get access
+  through their Kubernetes service account, so the app's S3 key/secret settings
+  stay **blank** in production. All FIMeval keys live under the prefix
+  `apps/fimeval/` (`FIMEVAL_S3_KEY_PREFIX`, set on the web pod and the Dask
+  workers; the web pod also passes it to the worker in `s3_config`). Runs from
+  before 2026-10 sit under the old prefix `fimeval/`.
+- **Frontend build.** Production serves the SPA at the site root, so the
+  image builds it with `VITE_BASE_URL=/`. Locally the default base
+  (`/apps/fimeval-gui/`) is used.
+
+### Where the deployment recipe lives
+
+**Not in this repo.** It is in the private repo `CIROH-UA/tethysportal-ciroh`
+under `deploy/fimeval/`: the `Dockerfile`, the Helm `chart/` (Tethys app plus
+the Dask cluster), `values-prod.yaml` (env vars, replicas, worker count) and a
+`README.md` that is the authoritative deploy runbook. Ask the DevOps contact
+(§2) for read access.
+
+This app is included there as the git submodule `apps/tethysapp-fimeval-gui`,
+tracking `main`.
+
+### How a change reaches production
+
+1. Your PR is merged into `main` here (by the project lead).
+2. Someone bumps the submodule in a **portal-repo PR** (in practice the DevOps
+   contact does this; commits look like "Update fimeval to `<sha>`").
+3. Portal CI builds and tests the image; the deploy job rolls it out and
+   recreates the Dask cluster so the workers run the same code as the web pod.
+
+So "merged" does not mean "live". To see what is live, look at the latest
+"Update fimeval to …" commit in the portal repo, e.g.
+`gh api "repos/CIROH-UA/tethysportal-ciroh/commits?path=deploy/fimeval&per_page=5"`.
+**As of 2026-12-15, production runs `main` @ `22412fa`** (everything on `main`,
+including the FIMbench handoff and PRs #33/#34).
+
+### Production facts that differ from dev
+
+| Topic | Production | Why it matters |
+|------|------------|----------------|
+| Worker code updates | The Dask operator only applies worker-count changes to a running cluster. After any other spec change the cluster must be deleted and recreated (the CI deploy does it; a manual `helm upgrade` does not) | Otherwise old workers run old code and new jobs fail on them |
+| Scheduler record | The Tethys Dask scheduler must have a **positive** `timeout` (e.g. 60) | A zero timeout breaks the Tethys Dask client |
+| Backend tests in Docker | The portal Dockerfile has a `test` target, but the runner **exits 0 even when tests fail** | Read the summary line, not the exit code |
+| Analytics | Umami page-view analytics is on for FIMeval and FIMbench | — |
+| AGU 2026 settings | During AGU week (Dec 2026) prod was pinned to 3 warm web replicas and 6 fixed on-demand workers, with Karpenter disruption off. Tracker task #24971 reverts them after the event | If prod is still sized like this in 2027, that revert hasn't happened |
+| FIMbench "Run in FIMeval" | The live FIMbench build must set `VITE_FIMEVAL_ORIGIN=https://fimeval.tethys.ciroh.org` | Without it the button links to FIMbench's own host |
+
+---
+
+## 8. Tickets and process
+
+### The tracker
+
+OpenProject at `scrum.aquaveo.com`, project **CIROH I**. FIMeval tickets hang
+under *FIMeval-BE – Backend API* (#22748) and *FIMeval-FE – Frontend React SPA*
+(#22749), sometimes via a Task Group.
+
+**Title format:**
+`BYU CIROH: FIMeval GUI – [Feature|Bug|Improvement|Docs|Task] <Area>: <What> (FIMEVAL-BE55)`.
+
+**Body format** (keep it short):
+
+```
+Description: 2–3 sentences.
+[ ] acceptance criterion (3–5 of them)
+Implementation tasks: files/components touched
+Out of scope: 1–2 bullets
+```
+
+The long-form reasoning for each ticket lives in
+[`docs/tickets/backlog.md`](tickets/backlog.md); keep its rows in step.
+
+### Ticket numbers
+
+- **Never guess the next number.** Search the tracker for both `FIMEVAL` and
+  `FIMeval` in subjects (some tickets use one spelling, some the other) and take
+  the next free one. **As of 2026-12-15 the next free numbers are BE55 and
+  FE66.**
+- Some numbers were used twice before this rule existed: BE19, BE21, BE26, BE36,
+  BE38, BE39, BE43, FE13, FE20, FE42, FE46, FE48. Always quote the work-package
+  id (`#23160`) as well as the key when it matters.
+- FE61/FE62 are burned (rejected duplicates; only an admin can delete work
+  packages).
+
+### Conventions used so far
+
+| Rule | Detail |
+|------|--------|
+| Ticket size | **≤ 16 h of Work**; split anything bigger. Estimates in hours |
+| Sprints | Weekly, dated Wednesdays. Set *Sprint Date* only on tickets being worked that week |
+| Focus | On for what you're actively doing this sprint |
+| Closing | Status Closed, % Complete 100, Focus off, **Sprint Date cleared** |
+| Status flow | New → In development → Closed (also On hold). To reject, step back to New first; the workflow forbids In development → Rejected for a developer |
+| Capacity | The previous developer split 40 h/week across FIMbench (20), FIMsim (10), FIMeval (10); confirm your own split with the project lead |
+
+### From ticket to production
+
+1. Ticket exists (or file one) →
+2. branch `feat/<ticket>-<slug>` off a fresh `main` →
+3. PR with the ticket key in the title, tests and lint green (§6) →
+4. project lead reviews and merges →
+5. DevOps bumps the portal submodule and deploys (§7) →
+6. close the ticket and update `backlog.md`.
+
+Demos to the SDML lab and the CIROH FIM group happen every few weeks. Use a
+**local** `test/<topic>` branch merging the unmerged PRs you want to show, and
+rebuild the frontend before demoing (§5).
+
+---
+
+## 9. Current state and in-flight work
+
+*As of 2026-12-15.*
+
+### What's live and working
+
+Everything on `main` is deployed (§7): all five evaluation methods, bootstrap
+parameters, the workspace UI (Runs list, wizard, run detail, Re-evaluate),
+contingency map, results downloads, sign-out, the FIMbench handoff, and the
+reliability work (pre-clip, pixel-budget guard, bounded pool, timeouts, markers).
+
+### Finished but not merged
+
+These were built and tested together and shown in the 2026-12-03 demos, but
+they are **not on `main` yet**. If they aren't open PRs when you arrive, ask the
+project lead where the branches are. The previous developer intended to open one
+PR per row.
+
+| Ticket(s) | What it does | Notes |
+|-----------|--------------|-------|
+| **FE63** #23587 | Results table lists raw counts (TP/FP/FN/TN) first, then CSI and the other scores (`bootstrapMetrics.ts`, `ResultsView.tsx`). Also makes the Runs-list count white so it stays readable | Small |
+| **BE48** #23470 + **FE58** #23471 | Delete a run. `DELETE api/jobs/<id>` returns 404 for another user's run and 409 while the run is active. It deletes the run's outputs, and the upload too unless another run still uses it. It returns 503 and keeps the job record if S3 refuses. `S3Storage.delete_keys` batches deletes. The Runs list gets an × per card with an inline confirm | **Open decision:** run numbers are positional (see §11), so deleting run #2 renumbers later runs. Fix = store `run_number` at submit (~2 h) |
+| **BE49** #23472 | Rejects an AOI boundary bundle missing `.shx`/`.dbf`/`.prj` at presign and at submit. Sets `SHAPE_RESTORE_SHX=YES` in the worker so a damaged `.shx` is rebuilt | Root cause of the "AOI doesn't work" reports was users uploading only the `.shp` |
+| **FE42** #23160 + **FE43** #23161 | Folder and `.zip` drops in the upload Dropzone: candidate rasters and the AOI shapefile are expanded in the browser (`expandInputs.ts`, `@zip.js/zip.js`). Run is blocked until the shapefile bundle is complete | Merges cleanly with the bootstrap validation in `NewEvaluation.tsx` (both checks must pass) |
+
+Merging note: PRs #33 and #34 (Dec 2026) touched `controllers.py` and
+`test_api.py`, which BE48 and BE49 also change. Expect small conflicts there.
+
+### Tracker housekeeping still to do
+
+- **Superseded, can be closed:** BE18 #22865, BE19 #22866, FE18 #22867 (shipped
+  as BE52/BE53/FE65); FE15 #22860 (FIMbench "FEMA B" rename — FIMeval shows no
+  tier names, nothing to do).
+- **"In development" with no code behind them:** BE41 #23215 (63 %), FE45
+  #23155 (25 %) and FE46 #23158 (68 %) have no branches in this repo, only
+  write-ups. BE42 #23239 and FE48 #23240 are at 0 %. Reset them to New or On hold
+  when you plan a sprint.
+- Tasks #24361–#24366, #24402, #24478 and #24484 were added in Nov 2026 by
+  splitting older tickets (BE21, FE20, BE26, BE43, FE46) into smaller pieces.
+  Ask the project lead before reshaping them.
+
+---
+
+## 10. Roadmap and backlog
+
+Full ticket bodies are in [`docs/tickets/backlog.md`](tickets/backlog.md).
+The order below is a suggestion; the project lead and the SDML lab set the real
+priorities.
+
+| Priority | Item | Ticket | Size |
+|----------|------|--------|------|
+| 1 | Land the finished work in §9 | FE63, BE48/FE58, BE49, FE42/43 | Review only |
+| 2 | Store run numbers at submit so they don't shift after a delete | new (BE) | ~2 h |
+| 3 | Check and fix the queued-job timeout (§11, first row) | new (BE) | ~4 h |
+| 4 | Fail early when benchmark and candidate don't overlap: a check at submit using the pixel-guard bounds, then a check in the browser before upload | BE17 #22864 (+ new FE) | ~3 h + ~8 h |
+| 5 | Output retention and cleanup — production storage grows without limit | BE26 #23099, #24363 | ~16 h, split |
+| 6 | User-chosen target CRS and resolution (desktop parity; needed for non-CONUS areas) | BE42 #23239, FE48 #23240 | ~16 h each |
+| 7 | Building-footprint evaluation; permanent water body layer | BE43 #23475 (+ #24364/#24478/#24484), BE44 #23476 | Large |
+| 8 | Folder upload that detects benchmark vs candidates on its own | BE21 #22933/#24361, FE20 #22934/#24362 | Large |
+| 9 | UI items: label benchmark vs candidate, two-column results, per-class map controls, mobile, dark mode, inline plot previews | FE25, FE45, FE46 (+b/c), FE33, FE34, FE35 | Small–medium |
+| 10 | Infrastructure: WebSocket status (replace polling), rename `minio_*` settings, reproject memory | BE41 (+ #22869–#22872), BE40, BE39 #23210 | Medium |
+
+**The client's bigger direction** (§3): reference-based ingestion (evaluate
+files by S3 URL without uploading) and batch scale (hundreds of events). Both
+build on presigned uploads, the handoff's server-side fetch, and the worker pool.
+Neither has a ticket yet.
+
+---
+
+## 11. Known issues and gotchas
+
+### Open issues
+
+| Issue | Detail | What to do |
+|-------|--------|------------|
+| **Queued jobs may be reported as failed** (suspected, not yet reproduced) | `_resolve_marker_status` (`controllers.py`) marks any job still queued after `FIMEVAL_JOB_START_TIMEOUT_SECONDS` (120 s) as an error ("no worker picked it up"). It doesn't tell "no workers" apart from "all workers busy". With a full pool, a job waiting behind long runs would show an error even though Dask runs it later. Status is recomputed on every poll, so the Runs list may later flip it to complete | Reproduce with `FIMEVAL_WORKERS=1` and two heavy runs. Fix by applying the timeout only when the scheduler has no workers, or by raising the default |
+| **Run numbers shift** | `_run_numbers()` numbers a user's runs by position on every request. Deleting a run (BE48) renumbers every later run | Store `run_number` on the job at submit |
+| **Storage is never cleaned up** | Nothing deletes old uploads or outputs (BE26) | Watch bucket size under `apps/fimeval/` |
+| **No CI for backend tests** in this repo | The only GitHub Action here is the weekly docs sync | Run the gates yourself before every PR (§6) |
+| **AOI with only a `.shp`** | Until BE49/FE43 land, a user who uploads only the `.shp` gets a failed run, not a clear error | Tell users to upload all four files (`.shp .shx .dbf .prj`) |
+
+### Gotchas
+
+- **The S3 markers are the truth** about a run, not the Tethys job status (whose
+  monitor never ticks in dev) or the Dask future (finished futures are
+  garbage-collected, and looking one up again creates a new "pending" future).
+- **Restart the workers after changing `job_types/`** — they import the code
+  once. In production, recreate the Dask cluster (§7).
+- **Never code-split the frontend** (no `React.lazy`, no dynamic `import()`):
+  chunk URLs hit the catch-all route and come back as HTML, which gives a blank
+  page. ECharts must be imported from `echarts-for-react/esm/core`, not
+  `lib/core`, or the box plots fail silently.
+- **The handoff from FIMbench's Vite dev server (`:5173`) doesn't work.**
+  FIMbench's dev proxy forwards only `/apps` and `/static`, not `/handoff`. Test
+  the handoff by opening FIMbench through Tethys
+  (`http://localhost:8000/apps/fimbench-gui/`), or add a `/handoff` proxy entry
+  to FIMbench's `vite.config.ts`. Both apps must be running.
+- **Handoff benchmark names** come from the `.tif` file name in
+  `benchmark_url`, not from `benchmark_name`. FIMbench sends a site id there,
+  which failed the benchmark naming check (BE37).
+- **Huge rasters**: the pixel-budget guard rejects jobs over
+  `FIMEVAL_MAX_EVAL_PIXELS`, and pre-clip keeps memory down. Don't remove either
+  without re-reading `docs/specs/performance-story.md`.
+- **`PROJ_NETWORK=OFF`** must stay set for web and workers, or the contingency
+  map renders intermittently as a blank world map (BE47).
+- **The docs-sync Action** can only open its PR if the repo setting "Allow GitHub
+  Actions to create and approve pull requests" is on.
+- **Shared local Tethys**: if other Tethys apps on your machine use encrypted
+  settings, the portal config needs `django-fernet-encrypted-fields` and a
+  `SALT_KEY` (§5).
+- **Production cold start**: the first request after idle can take ~45 s or
+  time out (KEDA scale-from-zero). It is not an app bug.
+
+---
+
+## 12. Appendix
+
+### Glossary
+
+| Term | Meaning |
+|------|---------|
+| FIM | Flood inundation map — a raster of wet/dry cells |
+| Benchmark | The reference ("truth") FIM, e.g. satellite-observed. By convention its file name contains `BM` |
+| Candidate | A modelled FIM being scored against the benchmark |
+| Contingency map | Per-cell TP (both wet), FP (candidate only), FN (benchmark only), TN (both dry) |
+| CSI / POD / FAR / F1 | Critical Success Index, Probability of Detection, False Alarm Ratio, F1 score — the headline agreement metrics |
+| Evaluation method | Which area is scored: smallest extent, convex hull, intersection, AOI (user boundary shapefile), or bootstrap (resampled, gives distributions/box plots) |
+| AOI | Area of interest — a user-supplied boundary shapefile |
+| PWB / BF | Permanent water bodies / building footprints — optional layers in fimeval, not yet in the app |
+| SDML | Surface Dynamics Modeling Lab, University of Alabama — fimeval's authors and the science owners |
+| CIROH | Cooperative Institute for Research to Operations in Hydrology — the funding consortium and portal owner |
+| KEDA | Kubernetes autoscaler that scales the app pods to zero when idle |
+
+### API reference (all under `/apps/fimeval-gui/`; the site root in production)
+
+| Method + path | Purpose |
+|---------------|---------|
+| `GET api/csrf` | Set the CSRF cookie (only unauthenticated endpoint) |
+| `GET api/basemaps` | Basemap layer list for the map |
+| `POST api/upload/presign` | Mint `upload_id` + presigned PUT URLs (can append to an existing upload) |
+| `POST api/upload` | Legacy multipart upload (unused by the UI) |
+| `POST api/jobs` / `GET api/jobs` | Submit a run / list my runs |
+| `GET api/jobs/<id>` | Status (+ failure reason, inputs, run number) |
+| `GET api/jobs/<id>/metrics` · `/bootstrap` · `/outputs` | Parsed metrics, box-plot stats, output listing |
+| `GET api/jobs/<id>/download?file=<key>` · `/download-all` | One file (303 to presigned URL) / zip of all |
+| `GET api/jobs/<id>/tiles.json` · `/tiles/{z}/{x}/{y}` | Contingency map tiles |
+| `GET /handoff/fimeval-gui/run-evaluation/?benchmark_url=…&benchmark_name=…` | FIMbench handoff (§3) |
+
+### S3 key layout (after `FIMEVAL_S3_KEY_PREFIX`)
+
+```
+uploads/<user_id>/<upload_id>/manifest.json, benchmark.tif, candidate_<n>.tif, boundary/…
+outputs/<user_id>/<upload_id>/<run_id>/  fimeval outputs, EvaluationMetrics.csv,
+                                         inputs.json, contingency.cog.tif,
+                                         _RUNNING, then _SUCCESS or _FAILED
+```
+
+### First-week checklist for the new developer
+
+- [ ] Get access: GitHub `Aquaveo/tethysapp-fimeval-gui` (write),
+      `CIROH-UA/tethysportal-ciroh` (read), OpenProject project CIROH I, a CIROH
+      portal login for the live app.
+- [ ] Do the local setup (§5) and run one evaluation of each method.
+- [ ] Run the four gates (§6) on `main` and confirm they pass.
+- [ ] Find the §9 in-flight PRs and get them reviewed.
+- [ ] Meet the project lead, DevOps contact and SDML lab contact (§2).
+- [ ] Skim `backlog.md` and agree the next sprint (§10).
