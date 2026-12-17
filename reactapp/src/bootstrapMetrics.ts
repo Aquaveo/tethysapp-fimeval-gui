@@ -58,3 +58,28 @@ export function isCountClass(name: string): boolean {
 export function plotMetrics(metrics: string[]): string[] {
   return metrics.filter((m) => !isCountClass(m));
 }
+
+// FE63: in the results table the raw counts come first (TP, FP, FN, TN), then
+// CSI, then every other metric in the CSV's own order. fimeval writes CSI
+// first and the counts as TN, FP, FN, TP, so the CSV order alone buries them.
+const COUNT_RANK: Record<string, number> = {
+  tp: 0, 'true positive': 0,
+  fp: 1, 'false positive': 1,
+  fn: 2, 'false negative': 2,
+  tn: 3, 'true negative': 3,
+  csi: 4, 'critical success index': 4,
+};
+
+function leadRank(name: string): number {
+  return COUNT_RANK[name.trim().toLowerCase().replace(/[_-]+/g, ' ')] ?? Infinity;
+}
+
+/** Metric rows reordered for the results table; returns a new array, drops nothing. */
+export function orderMetricRows<T extends { metric: string }>(rows: T[]): T[] {
+  // Array.prototype.sort is stable, so unranked rows keep their CSV order.
+  return [...rows].sort((a, b) => {
+    const ra = leadRank(a.metric);
+    const rb = leadRank(b.metric);
+    return ra === rb ? 0 : ra < rb ? -1 : 1;
+  });
+}

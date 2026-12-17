@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bootstrapMedian, isCountClass, normalizeMetric, plotMetrics } from './bootstrapMetrics';
+import { bootstrapMedian, isCountClass, normalizeMetric, orderMetricRows, plotMetrics } from './bootstrapMetrics';
 import type { BootstrapStats, BoxStat } from './api';
 
 const stat = (median: number): BoxStat => ({
@@ -110,5 +110,42 @@ describe('isCountClass', () => {
     for (const n of ['CSI', 'FNR', 'FAR', 'TPR', 'POD']) {
       expect(isCountClass(n)).toBe(false);
     }
+  });
+});
+
+// FE63: the results table lists the raw counts first, then CSI, then the rest.
+describe('orderMetricRows', () => {
+  const rows = (names: string[]) => names.map((metric) => ({ metric }));
+  const names = (rs: { metric: string }[]) => rs.map((r) => r.metric);
+
+  it('puts TP, FP, FN, TN first, then CSI, then the rest in CSV order', () => {
+    // The order fimeval writes EvaluationMetrics.csv in (after "_values" is stripped).
+    const csv = ['CSI', 'TN', 'FP', 'FN', 'TP', 'TPR', 'FNR', 'Acc', 'Prec', 'sen',
+      'F1', 'POD', 'FPR', 'MCC', 'kappa', 'FAR', 'Wet_to_Dry_ratio'];
+    expect(names(orderMetricRows(rows(csv)))).toEqual(['TP', 'FP', 'FN', 'TN', 'CSI',
+      'TPR', 'FNR', 'Acc', 'Prec', 'sen', 'F1', 'POD', 'FPR', 'MCC', 'kappa', 'FAR',
+      'Wet_to_Dry_ratio']);
+  });
+
+  it('recognises spelled-out and differently cased count names', () => {
+    expect(names(orderMetricRows(rows(['csi', 'True Negative', 'false_positive', 'tp', 'FN']))))
+      .toEqual(['tp', 'false_positive', 'FN', 'True Negative', 'csi']);
+  });
+
+  it('keeps unknown metrics, after the known ones, in their original order', () => {
+    expect(names(orderMetricRows(rows(['Zeta', 'CSI', 'Alpha', 'TP']))))
+      .toEqual(['TP', 'CSI', 'Zeta', 'Alpha']);
+  });
+
+  it('drops no rows and keeps the row objects intact', () => {
+    const input = [{ metric: 'CSI', v: 1 }, { metric: 'TP', v: 2 }];
+    const out = orderMetricRows(input);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toBe(input[1]);
+    expect(input[0].metric).toBe('CSI'); // input not mutated
+  });
+
+  it('handles an empty list', () => {
+    expect(orderMetricRows([])).toEqual([]);
   });
 });
