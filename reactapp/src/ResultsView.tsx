@@ -14,7 +14,7 @@ import {
 } from './api';
 import type { OutputFile, JobMetrics, BootstrapStats, JobInputs } from './api';
 import BootstrapBoxPlots from './BootstrapBoxPlots';
-import { bootstrapMedian } from './bootstrapMetrics';
+import { bootstrapMedian, orderMetricRows } from './bootstrapMetrics';
 import ContingencyMap from './ContingencyMap';
 import InputFiles from './InputFiles';
 import ErrorBoundary from './ErrorBoundary';
@@ -187,7 +187,7 @@ export default function ResultsView({ jobId }: { jobId: number }) {
               )}
             </thead>
             <tbody>
-              {metrics.metrics.map((row) => (
+              {orderMetricRows(metrics.metrics).map((row) => (
                 <tr key={row.metric}>
                   <td>{row.metric}</td>
                   {candidates.map((c) =>

@@ -15,7 +15,7 @@
 .runs-head h2 { margin: 0; font-size: 1rem; }
 .runs-count {
   font-size: 0.72rem;
-  color: var(--color-text-muted);
+  color: #fff;
   font-variant-numeric: tabular-nums;
 }
 .runs-scroll {
