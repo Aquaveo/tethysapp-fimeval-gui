@@ -3,9 +3,10 @@
 // run's detail (/runs/:jobId), with the routed run highlighted. Polls while any
 // run is in progress, and refetches at once on navigation to a run (FE64: the
 // wizard navigates to the new run the moment it's submitted, before the next poll).
+// Finished runs get a × that deletes them after an inline confirm (FE58).
 import { useEffect, useState } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
-import { fetchJobs, type Job } from './api';
+import { deleteJob, fetchJobs, type Job } from './api';
 import { methodLabel } from './methodLabel';
 import './RunsList.css';
 
@@ -40,6 +41,29 @@ export default function RunsList() {
   const [failed, setFailed] = useState(false);
   const navigate = useNavigate();
   const selectedId = useMatch('/runs/:jobId')?.params.jobId;
+
+  // FE58: the run awaiting delete confirmation, the one being deleted, and the
+  // last delete error (shown inline under that run's card).
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState<{ id: number; msg: string } | null>(null);
+
+  const confirmDelete = async (id: number) => {
+    setDeletingId(id);
+    setDeleteError(null);
+    try {
+      await deleteJob(id);
+      setJobs((prev) => prev?.filter((x) => x.job_id !== id) ?? prev);
+      setConfirmId(null);
+      // Deleting the open run returns the detail pane to its empty state.
+      if (String(id) === selectedId) navigate('/');
+      setTick((t) => t + 1); // refetch: run numbers may have changed
+    } catch (e) {
+      setDeleteError({ id, msg: e instanceof Error ? e.message : 'Could not delete the run.' });
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   // Each run of this effect does one fetch and schedules the next via `tick`:
   // fast while something is in flight, slowly otherwise. It is also keyed on
@@ -85,22 +109,56 @@ export default function RunsList() {
         )}
         {jobs?.map((j) => {
           const st = STATUS[j.status] ?? { cls: 'run', label: j.status };
+          const label = `#${j.run_number ?? j.job_id}`;
+          const confirming = confirmId === j.job_id;
           return (
-            <button
-              key={j.job_id}
-              type="button"
-              className={'run-item' + (String(j.job_id) === selectedId ? ' selected' : '')}
-              onClick={() => navigate(`/runs/${j.job_id}`)}
-            >
-              <div className="run-top">
-                <span className="run-num">#{j.run_number ?? j.job_id}</span>
-                <span className={`pill ${st.cls}`}>{st.label}</span>
-              </div>
-              <div className="run-method">
-                {methodLabel(j.method, j.sub_method)}
-              </div>
-              <div className="run-sub">{relTime(j.created)}</div>
-            </button>
+            <div key={j.job_id} className="run-row">
+              <button
+                type="button"
+                className={'run-item' + (String(j.job_id) === selectedId ? ' selected' : '')}
+                onClick={() => navigate(`/runs/${j.job_id}`)}
+              >
+                <div className="run-top">
+                  <span className="run-num">{label}</span>
+                  <span className={`pill ${st.cls}`}>{st.label}</span>
+                </div>
+                <div className="run-method">
+                  {methodLabel(j.method, j.sub_method)}
+                </div>
+                <div className="run-sub">{relTime(j.created)}</div>
+              </button>
+              {!isActive(j.status) && !confirming && (
+                <button
+                  type="button"
+                  className="run-del"
+                  aria-label={`Delete run ${label}`}
+                  title="Delete this run"
+                  onClick={() => { setConfirmId(j.job_id); setDeleteError(null); }}
+                >
+                  &times;
+                </button>
+              )}
+              {confirming && (
+                <div className="run-confirm" role="group" aria-label={`Confirm deleting run ${label}`}>
+                  <span>Delete run {label} and its files? This can&rsquo;t be undone.</span>
+                  <div className="run-confirm-actions">
+                    <button type="button" className="run-confirm-del"
+                      disabled={deletingId === j.job_id}
+                      onClick={() => void confirmDelete(j.job_id)}>
+                      {deletingId === j.job_id ? 'Deleting\u2026' : 'Delete'}
+                    </button>
+                    <button type="button" className="run-confirm-cancel"
+                      disabled={deletingId === j.job_id}
+                      onClick={() => { setConfirmId(null); setDeleteError(null); }}>
+                      Cancel
+                    </button>
+                  </div>
+                  {deleteError?.id === j.job_id && (
+                    <p className="run-del-err" role="alert">{deleteError.msg}</p>
+                  )}
+                </div>
+              )}
+            </div>
           );
         })}
       </div>

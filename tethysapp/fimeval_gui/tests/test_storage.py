@@ -100,6 +100,46 @@ class TestList(unittest.TestCase):
         self.assertEqual(_make_storage().list_prefix_with_sizes('uploads/99/nope/'), [])
 
 
+class TestDeleteKeys(unittest.TestCase):
+    """BE48: run deletion purges a run's objects."""
+
+    @mock_aws
+    def test_deletes_only_the_given_keys(self):
+        _make_bucket()
+        storage = _make_storage()
+        for k in ('outputs/1/u/r1/a.csv', 'outputs/1/u/r1/_SUCCESS', 'outputs/1/u/r2/a.csv'):
+            storage.upload_bytes(b'x', k)
+        storage.delete_keys(['outputs/1/u/r1/a.csv', 'outputs/1/u/r1/_SUCCESS'])
+        self.assertEqual(storage.list_prefix('outputs/'), ['outputs/1/u/r2/a.csv'])
+
+    @mock_aws
+    def test_batches_more_than_1000_keys(self):
+        _make_bucket()
+        storage = _make_storage()
+        keys = [f'outputs/1/u/r1/{i:04d}' for i in range(1001)]
+        for k in keys:
+            storage.upload_bytes(b'', k)
+        storage.delete_keys(keys)
+        self.assertEqual(storage.list_prefix('outputs/'), [])
+
+    @mock_aws
+    def test_empty_list_is_a_no_op(self):
+        _make_bucket()
+        _make_storage().delete_keys([])
+
+    def test_per_key_errors_raise(self):
+        from unittest.mock import MagicMock
+        from tethysapp.fimeval_gui.storage import StorageDeleteError
+        storage = _make_storage()
+        storage._client = MagicMock()
+        storage._client.delete_objects.return_value = {
+            'Errors': [{'Key': 'outputs/1/u/r1/a.csv', 'Code': 'AccessDenied'}],
+        }
+        with self.assertRaises(StorageDeleteError) as ctx:
+            storage.delete_keys(['outputs/1/u/r1/a.csv'])
+        self.assertIn('outputs/1/u/r1/a.csv', str(ctx.exception))
+
+
 class TestKeyExists(unittest.TestCase):
     @mock_aws
     def test_existing_key_returns_true(self):

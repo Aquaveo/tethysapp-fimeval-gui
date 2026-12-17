@@ -22,7 +22,7 @@ from tethys_sdk.jobs import DaskJob
 from tethys_sdk.routing import controller
 
 from tethysapp.fimeval_gui.app import App
-from tethysapp.fimeval_gui.storage import S3_KEY_PREFIX
+from tethysapp.fimeval_gui.storage import S3_KEY_PREFIX, StorageDeleteError
 
 logger = logging.getLogger(__name__)
 
@@ -957,10 +957,13 @@ def _resolve_marker_status(status, job, props, get_storage=None):
 @controller(url='api/jobs/{job_id}', login_required=True, name='api_job_status')
 def api_job_status(request, job_id):
     """GET: the job's current status (submitted / queued / running / complete / error).
+    DELETE: remove the run (BE48) — see ``_delete_job``.
 
     Prefers the live Dask future; for the ephemeral-future case it falls back to
     the worker's terminal ``_SUCCESS`` / ``_FAILED`` marker in object storage.
     """
+    if request.method == 'DELETE':
+        return _delete_job(request, job_id)
     if request.method != 'GET':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -1064,6 +1067,65 @@ def api_job_status(request, job_id):
         'reason': reason,
         'inputs': inputs,
     })
+
+
+def _delete_job(request, job_id):
+    """DELETE ``api/jobs/{id}`` (BE48): purge the run's outputs, its uploaded
+    inputs when no other run of this user shares the ``upload_id`` (FE41
+    Re-evaluate reuses uploads), then the DaskJob row.
+
+    404 for an unknown job *or another user's* (don't reveal that it exists);
+    409 while the run is still active (the worker would write outputs back into
+    a purged prefix); 503 if storage fails — the row is kept so the user can retry.
+    """
+    job, err = _get_owned_job(request, job_id)
+    if err:
+        return JsonResponse({'error': 'job not found'}, status=404)
+
+    props = job.extended_properties or {}
+    raw = _TETHYS_TO_STATUS.get(getattr(job, '_status', None), 'submitted')
+    status, _, _ = _resolve_marker_status(raw, job, props)
+    if status in ('submitted', 'queued', 'running'):
+        return JsonResponse(
+            {'error': 'This run is still running — wait for it to finish, then delete it.'},
+            status=409,
+        )
+
+    upload_id = props.get('upload_id')
+    user_id = props.get('user_id')
+    run_id = props.get('run_id')
+    try:
+        siblings = [
+            j for j in App.get_job_manager().list_jobs(user=request.user)
+            if getattr(j, 'user', None) == request.user and j.id != job.id
+            and (j.extended_properties or {}).get('upload_id') == upload_id
+        ]
+    except Exception as exc:
+        logger.error('list_jobs failed while deleting job %s: %s', job_id, exc)
+        return JsonResponse({'error': 'could not delete the run — try again'}, status=503)
+
+    if upload_id and user_id:
+        try:
+            storage = _get_storage()
+            out_prefix = _output_prefix(user_id, upload_id, run_id)
+            keys = list(storage.list_prefix(out_prefix))
+            if not run_id:
+                # A legacy run's prefix also holds later re-evaluations' <run_id>/ folders.
+                spared = tuple(
+                    f'{out_prefix}{(j.extended_properties or {}).get("run_id")}/'
+                    for j in siblings if (j.extended_properties or {}).get('run_id')
+                )
+                keys = [k for k in keys if not k.startswith(spared)] if spared else keys
+            if not siblings:
+                keys = keys + list(storage.list_prefix(_upload_prefix(user_id, upload_id)))
+            if keys:
+                storage.delete_keys(keys)
+        except (ClientError, BotoCoreError, StorageDeleteError) as exc:
+            logger.error('Failed to purge storage for job %s: %s', job_id, exc)
+            return JsonResponse({'error': 'could not delete the run\'s files — try again'}, status=503)
+
+    job.delete()
+    return JsonResponse({'deleted': job.id})
 
 
 @controller(url='api/jobs/{job_id}/tiles.json', login_required=True, name='api_job_tilejson')
