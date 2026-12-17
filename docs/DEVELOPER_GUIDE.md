@@ -62,8 +62,9 @@ records Tethys keeps for you.
 | 6 | [`docs/tickets/backlog.md`](tickets/backlog.md) | Every ticket ever written, with its reasoning |
 | 7 | [`docs/HARDENING.md`](HARDENING.md), [`docs/ROADMAP.md`](ROADMAP.md) | Older planning notes; partly superseded (presigned uploads, worker pool and guards have shipped) |
 
-Design specs and implementation plans for individual features are in
-`docs/superpowers/` (specs) — useful history, not required reading.
+Design specs and implementation plans for individual features (May–Aug
+2026) are in [`docs/design-history/`](design-history/README.md) — useful
+history, not required reading.
 
 ---
 
@@ -396,6 +397,23 @@ the Dask cluster), `values-prod.yaml` (env vars, replicas, worker count) and a
 This app is included there as the git submodule `apps/tethysapp-fimeval-gui`,
 tracking `main`.
 
+### Secrets and configuration
+
+There is **nothing secret to hand over** for this app:
+
+- **Local dev.** The repo has no `.env` files. Every `FIMEVAL_*` variable is
+  optional and has a built-in default (§4). Your local Tethys secrets
+  (`SECRET_KEY`, `SALT_KEY`, database password in
+  `~/.tethys/portal_config.yml`) and the FIMeval app settings (MinIO endpoint,
+  keys, bucket, Dask scheduler) are per-machine: create your own (§5).
+- **Production.** The OIDC client, database credentials and HydroShare keys
+  are in the Kubernetes secret `ciroh-portal-secrets`, managed by the DevOps
+  contact (§2). S3 access comes from the pod's service account. Its policy
+  allows get, put and delete under `apps/fimeval/` only, so there are no S3
+  keys at all. Non-secret settings are in `values-prod.yaml` in the portal repo.
+- **Personal access** (GitHub, OpenProject API token, CIROH login) is per
+  person; request your own (§12 checklist).
+
 ### How a change reaches production
 
 1. Your PR is merged into `main` here (by the project lead).
@@ -497,20 +515,18 @@ reliability work (pre-clip, pixel-budget guard, bounded pool, timeouts, markers)
 
 ### Finished but not merged
 
-These were built and tested together and shown in the 2026-12-03 demos, but
-they are **not on `main` yet**. If they aren't open PRs when you arrive, ask the
-project lead where the branches are. The previous developer intended to open one
-PR per row.
+These were built and tested together and shown in the 2026-12-03 demos, and
+opened as PRs on 2026-12-17 (each passes all the gates in §6). They are **not on
+`main` until the project lead merges them**. Any merge order works; they merge
+cleanly with each other.
 
 | Ticket(s) | What it does | Notes |
 |-----------|--------------|-------|
-| **FE63** #23587 | Results table lists raw counts (TP/FP/FN/TN) first, then CSI and the other scores (`bootstrapMetrics.ts`, `ResultsView.tsx`). Also makes the Runs-list count white so it stays readable | Small |
-| **BE48** #23470 + **FE58** #23471 | Delete a run. `DELETE api/jobs/<id>` returns 404 for another user's run and 409 while the run is active. It deletes the run's outputs, and the upload too unless another run still uses it. It returns 503 and keeps the job record if S3 refuses. `S3Storage.delete_keys` batches deletes. The Runs list gets an × per card with an inline confirm | **Open decision:** run numbers are positional (see §11), so deleting run #2 renumbers later runs. Fix = store `run_number` at submit (~2 h) |
-| **BE49** #23472 | Rejects an AOI boundary bundle missing `.shx`/`.dbf`/`.prj` at presign and at submit. Sets `SHAPE_RESTORE_SHX=YES` in the worker so a damaged `.shx` is rebuilt | Root cause of the "AOI doesn't work" reports was users uploading only the `.shp` |
-| **FE42** #23160 + **FE43** #23161 | Folder and `.zip` drops in the upload Dropzone: candidate rasters and the AOI shapefile are expanded in the browser (`expandInputs.ts`, `@zip.js/zip.js`). Run is blocked until the shapefile bundle is complete | Merges cleanly with the bootstrap validation in `NewEvaluation.tsx` (both checks must pass) |
+| **FE63** #23587 ([PR #37](https://github.com/Aquaveo/tethysapp-fimeval-gui/pull/37)) | Results table lists raw counts (TP/FP/FN/TN) first, then CSI and the other scores (`bootstrapMetrics.ts`, `ResultsView.tsx`). Also makes the Runs-list count white so it stays readable | Small |
+| **BE48** #23470 + **FE58** #23471 ([PR #35](https://github.com/Aquaveo/tethysapp-fimeval-gui/pull/35)) | Delete a run. `DELETE api/jobs/<id>` returns 404 for another user's run and 409 while the run is active. It deletes the run's outputs, and the upload too unless another run still uses it. It returns 503 and keeps the job record if S3 refuses. `S3Storage.delete_keys` batches deletes. The Runs list gets an × per card with an inline confirm | **Open decision:** run numbers are positional (see §11), so deleting run #2 renumbers later runs. Fix = store `run_number` at submit (~2 h) |
+| **BE49** #23472 ([PR #36](https://github.com/Aquaveo/tethysapp-fimeval-gui/pull/36)) | Rejects an AOI boundary bundle missing `.shx`/`.dbf`/`.prj` at presign and at submit. Sets `SHAPE_RESTORE_SHX=YES` in the worker so a damaged `.shx` is rebuilt | Root cause of the "AOI doesn't work" reports was users uploading only the `.shp` |
+| **FE42** #23160 + **FE43** #23161 ([PR #38](https://github.com/Aquaveo/tethysapp-fimeval-gui/pull/38)) | Folder and `.zip` drops in the upload Dropzone: candidate rasters and the AOI shapefile are expanded in the browser (`expandInputs.ts`, `@zip.js/zip.js`). Run is blocked until the shapefile bundle is complete | Merges cleanly with the bootstrap validation in `NewEvaluation.tsx` (both checks must pass) |
 
-Merging note: PRs #33 and #34 (Dec 2026) touched `controllers.py` and
-`test_api.py`, which BE48 and BE49 also change. Expect small conflicts there.
 
 ### Tracker housekeeping still to do
 
@@ -535,7 +551,7 @@ priorities.
 
 | Priority | Item | Ticket | Size |
 |----------|------|--------|------|
-| 1 | Land the finished work in §9 | FE63, BE48/FE58, BE49, FE42/43 | Review only |
+| 1 | Merge the finished work in §9 | PRs #35–#38 | Review only |
 | 2 | Store run numbers at submit so they don't shift after a delete | new (BE) | ~2 h |
 | 3 | Check and fix the queued-job timeout (§11, first row) | new (BE) | ~4 h |
 | 4 | Fail early when benchmark and candidate don't overlap: a check at submit using the pixel-guard bounds, then a check in the browser before upload | BE17 #22864 (+ new FE) | ~3 h + ~8 h |
@@ -559,7 +575,7 @@ Neither has a ticket yet.
 
 | Issue | Detail | What to do |
 |-------|--------|------------|
-| **Queued jobs may be reported as failed** (suspected, not yet reproduced) | `_resolve_marker_status` (`controllers.py`) marks any job still queued after `FIMEVAL_JOB_START_TIMEOUT_SECONDS` (120 s) as an error ("no worker picked it up"). It doesn't tell "no workers" apart from "all workers busy". With a full pool, a job waiting behind long runs would show an error even though Dask runs it later. Status is recomputed on every poll, so the Runs list may later flip it to complete | Reproduce with `FIMEVAL_WORKERS=1` and two heavy runs. Fix by applying the timeout only when the scheduler has no workers, or by raising the default |
+| **Queued jobs may be reported as failed** (suspected, not yet reproduced) | `_resolve_marker_status` (`controllers.py`) marks any job still queued after `FIMEVAL_JOB_START_TIMEOUT_SECONDS` (120 s) as an error ("no worker picked it up"). It doesn't tell "no workers" apart from "all workers busy". With a full pool, a job waiting behind long runs would show an error even though Dask runs it later. Status is recomputed on every poll, so the Runs list may later flip it to complete. **Production is most exposed:** outside AGU week the worker autoscaler idles at 0, and starting a worker node can take longer than 120 s | Reproduce with `FIMEVAL_WORKERS=1` and two heavy runs. Quick mitigation: set `FIMEVAL_JOB_START_TIMEOUT_SECONDS=600` on the web pod. Real fix: apply the timeout only when the scheduler has no workers and none are starting |
 | **Run numbers shift** | `_run_numbers()` numbers a user's runs by position on every request. Deleting a run (BE48) renumbers every later run | Store `run_number` on the job at submit |
 | **Storage is never cleaned up** | Nothing deletes old uploads or outputs (BE26) | Watch bucket size under `apps/fimeval/` |
 | **No CI for backend tests** in this repo | The only GitHub Action here is the weekly docs sync | Run the gates yourself before every PR (§6) |

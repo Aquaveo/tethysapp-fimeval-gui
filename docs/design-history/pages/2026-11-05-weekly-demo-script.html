@@ -1,0 +1,132 @@
+<title>FIMeval Weekly Demo · Nov 5</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; status table up top, then a numbered demo script (a real sequence). */
+:root{
+  --bg:#f6f8fa; --surface:#ffffff; --fg:#17212b; --muted:#5a6876; --line:#d9e0e7;
+  --navy:#1f3a5f; --water:#2a7ab0; --ok:#2e7d4f; --ok-bg:#e5f3ea; --wait:#9a6400; --wait-bg:#fbf0dc; --old:#5a6876; --old-bg:#eceff2;
+  --display:"IBM Plex Serif",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#10161d; --surface:#17202a; --fg:#e3e9ef; --muted:#9aa8b6; --line:#2a3642;
+  --navy:#9cc3ea; --water:#6db3e3; --ok:#7cd09c; --ok-bg:#16301f; --wait:#f0c26a; --wait-bg:#33280f; --old:#a3b0bc; --old-bg:#222c36; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#10161d; --surface:#17202a; --fg:#e3e9ef; --muted:#9aa8b6; --line:#2a3642;
+  --navy:#9cc3ea; --water:#6db3e3; --ok:#7cd09c; --ok-bg:#16301f; --wait:#f0c26a; --wait-bg:#33280f; --old:#a3b0bc; --old-bg:#222c36; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+h1,h2{font-family:var(--display);color:var(--navy);text-wrap:balance;margin:0;line-height:1.25}
+h1{font-size:1.9rem} h2{font-size:1.3rem}
+.eyebrow{font:500 .75rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--water)}
+header{display:flex;flex-direction:column;gap:10px}
+header p{margin:0;color:var(--muted);max-width:65ch}
+section{display:flex;flex-direction:column;gap:14px}
+section>p{margin:0;max-width:68ch}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:.92rem}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font:600 .72rem/1.2 var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+td.t{font-family:var(--mono);font-size:.82rem;white-space:nowrap}
+.pill{display:inline-block;font:600 .72rem/1 var(--body);padding:4px 8px;border-radius:99px;white-space:nowrap}
+.ok{color:var(--ok);background:var(--ok-bg)} .wait{color:var(--wait);background:var(--wait-bg)} .old{color:var(--old);background:var(--old-bg)}
+code{font:.85em var(--mono);background:var(--old-bg);padding:1px 5px;border-radius:3px}
+pre{font:.82rem/1.55 var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;margin:0}
+ol.steps{list-style:none;counter-reset:s;padding:0;margin:0;display:flex;flex-direction:column;gap:14px}
+ol.steps>li{counter-increment:s;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px 14px 56px;position:relative;min-width:0}
+ol.steps>li::before{content:counter(s);position:absolute;left:16px;top:13px;width:26px;height:26px;border-radius:50%;
+  background:var(--navy);color:var(--bg);font:600 .85rem/26px var(--mono);text-align:center}
+.steps h3{margin:0 0 4px;font:600 1rem/1.4 var(--body)}
+.steps p,.steps ul{margin:4px 0 0} .steps ul{padding-left:18px}
+.say{color:var(--muted);font-style:italic}
+.note{border-left:3px solid var(--wait);background:var(--wait-bg);padding:12px 14px;border-radius:0 6px 6px 0}
+.note p{margin:0} .note p+p{margin-top:6px}
+.next{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.next div{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;min-width:0}
+.next b{display:block;font-size:.8rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+a{color:var(--water)} a:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+</style>
+
+<main>
+<header>
+  <span class="eyebrow">FIMeval · weekly demo · Thu 2026-11-05</span>
+  <h1>What changed since last Thursday</h1>
+  <p>Covers Thu 2026-10-29, 2:00 p.m. to now: five pull requests merged into <code>main</code> and three opened for the FIMbench → FIMeval handoff.</p>
+</header>
+
+<section>
+  <h2>Where things stand</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Ticket</th><th>Change</th><th>PR</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td class="t">BE52</td><td>FIMeval receives the "Run in FIMeval" handoff from FIMbench and copies the benchmark across on the server. The name comes from the <code>…_BM.tif</code> file, so the BM check passes.</td><td class="t"><a href="https://github.com/Aquaveo/tethysapp-fimeval-gui/pull/30">#30</a></td><td><span class="pill wait">Open · awaiting merge</span></td></tr>
+      <tr><td class="t">BE53</td><td>Candidates can be added to an upload that already holds the benchmark.</td><td class="t"><a href="https://github.com/Aquaveo/tethysapp-fimeval-gui/pull/31">#31</a></td><td><span class="pill wait">Open · merge before #32</span></td></tr>
+      <tr><td class="t">FE65</td><td>The wizard opens with the FIMbench benchmark already in place: a "Benchmark: from FIMbench (name)" chip, a Start over button and an error message if the handoff fails.</td><td class="t"><a href="https://github.com/Aquaveo/tethysapp-fimeval-gui/pull/32">#32</a></td><td><span class="pill wait">Open · built on #31</span></td></tr>
+      <tr><td class="t">FE64</td><td>A new run shows up in the Runs list as soon as it is submitted. Before, it could take up to 15 s.</td><td class="t">#29</td><td><span class="pill ok">Merged 11-02</span></td></tr>
+      <tr><td class="t">FE57</td><td>A "Sign out" link under "Signed in as &lt;user&gt;" in the sidebar.</td><td class="t">#25</td><td><span class="pill ok">Merged 11-02</span></td></tr>
+      <tr><td class="t">BE51</td><td>Pressing Back after signing out goes to the login page instead of an empty, signed-out workspace.</td><td class="t">#28</td><td><span class="pill ok">Merged 10-30</span></td></tr>
+      <tr><td class="t">FE60</td><td>The bootstrap box plots leave out the TP/FP/FN/TN counts. The medians table keeps them.</td><td class="t">#27</td><td><span class="pill old">Merged 10-30 · shown 10-22</span></td></tr>
+      <tr><td class="t">FE59</td><td>The Documentation and Guidelines links in the sidebar are white buttons, so they stay readable.</td><td class="t">#26</td><td><span class="pill old">Merged 10-30 · shown 10-22</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>Tracker: BE52, BE53 and FE65 are closed (100%, out of Focus, Sprint Date cleared). The FIMbench deploy issue for Gio and James now says FIMeval #30–#32 have to go live first.</p>
+</section>
+
+<section>
+  <h2>Before the demo</h2>
+  <div class="note">
+    <p><b>Your local <code>main</code> does not include the handoff yet.</b> #30–#32 are still open, and <code>handoff.py</code> isn't on <code>main</code>. To show "Run in FIMeval", run from a local branch that merges #30 and #32 (#32 already includes #31), then rebuild the frontend. I can set that up when you say so. If you'd rather not, skip step 5 and talk through the handoff from PR #32.</p>
+    <p>For step 5, pick a FIMbench site that you have a candidate raster for. The last run failed because the two rasters didn't overlap, and the app currently only reports that after the upload and queueing.</p>
+  </div>
+  <pre>conda activate tethys
+./start_scheduler.sh        # 1. Dask scheduler
+./start_worker.sh           # 2. Dask worker
+tethys manage start         # 3. portal on http://127.0.0.1:8000</pre>
+  <p>Open the portal in an incognito window so you start signed out.</p>
+</section>
+
+<section>
+  <h2>Demo script</h2>
+  <ol class="steps">
+    <li>
+      <h3>Sign in and point out the sidebar</h3>
+      <p>Sign in as <code>admin</code> and open FIMeval. Show "Signed in as admin" with the new <b>Sign out</b> link under it (FE57). If anyone asks, the Documentation and Guidelines buttons are the restyle from 10-22 (FE59), now merged.</p>
+    </li>
+    <li>
+      <h3>Submit a run and watch the Runs list</h3>
+      <p>Start a new evaluation with any benchmark/candidate pair you know works, and submit it. The detail page opens and the run is <b>already at the top of the Runs list</b> (FE64).</p>
+      <p class="say">"Before, the list could lag the page by up to 15 seconds."</p>
+    </li>
+    <li>
+      <h3>Optional: bootstrap box plots</h3>
+      <p>If a finished bootstrap run is on hand, open it. The box plots show only scores, with no TP/FP/FN/TN, and the medians table still lists every column (FE60). You showed this on 10-22, so skip it if time is short.</p>
+    </li>
+    <li>
+      <h3>Sign out, then press Back</h3>
+      <p>Click <b>Sign out</b> to get to the login page. Press the browser's <b>Back</b>: you <b>stay on the login page</b> (BE51). Before this fix, Back showed an empty workspace that said "Signed in" with no name.</p>
+    </li>
+    <li>
+      <h3>Run in FIMeval from FIMbench (needs the demo branch)</h3>
+      <ul>
+        <li>Sign back in. Open FIMbench, click a Tier_2 or Tier_3 site on the map, then click <b>Run in FIMeval</b>.</li>
+        <li>FIMeval opens on the New Evaluation wizard with the chip <b>Benchmark: from FIMbench (…_BM.tif)</b>. The benchmark was copied on the server, with nothing downloaded or uploaded.</li>
+        <li>Add a candidate that overlaps the site and click Next. The BM name check passes because the name comes from the <code>.tif</code>, not the site ID.</li>
+        <li>Submit, and the run appears in the Runs list right away (step 2).</li>
+        <li>Optional: <b>Start over</b> clears the FIMbench benchmark and returns you to a blank wizard.</li>
+      </ul>
+      <p class="say">"Once #30–#32 are merged and Gio/James redeploy, this works from live FIMbench to live FIMeval."</p>
+    </li>
+  </ol>
+</section>
+
+<section>
+  <h2>Up next</h2>
+  <div class="next">
+    <div><b>Next week</b>Check for "no spatial overlap" before the upload and queue: either a 400 error when the run is submitted (about 3 h) or a GeoTIFF header check in the browser (about 8 h). Ticket numbers still need to be confirmed from the tracker.</div>
+    <div><b>Waiting on others</b>Your boss merges #30, then #31, then #32. Gio and James deploy FIMeval, then FIMbench with <code>VITE_FIMEVAL_ORIGIN</code> set.</div>
+    <div><b>Parked</b>FE63, the BE49 work in progress, and the FE42/43 stash.</div>
+  </div>
+</section>
+</main>

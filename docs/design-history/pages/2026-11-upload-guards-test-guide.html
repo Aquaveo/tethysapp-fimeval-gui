@@ -1,0 +1,198 @@
+<title>FIMeval Upload Guards Test Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. Explainers first, then two test rounds as case tables, then the other ready-to-test tickets. */
+:root{
+  --bg:#f6f8fa; --surface:#ffffff; --fg:#17212b; --muted:#5a6876; --line:#d9e0e7;
+  --navy:#1f3a5f; --water:#2a7ab0; --ok:#2e7d4f; --ok-bg:#e5f3ea; --bad:#b3261e; --bad-bg:#fbe9e7; --wait:#9a6400; --wait-bg:#fbf0dc; --chip:#eceff2;
+  --display:"IBM Plex Serif",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#10161d; --surface:#17202a; --fg:#e3e9ef; --muted:#9aa8b6; --line:#2a3642;
+  --navy:#9cc3ea; --water:#6db3e3; --ok:#7cd09c; --ok-bg:#16301f; --bad:#f2a49c; --bad-bg:#3a1a17; --wait:#f0c26a; --wait-bg:#33280f; --chip:#222c36; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#10161d; --surface:#17202a; --fg:#e3e9ef; --muted:#9aa8b6; --line:#2a3642;
+  --navy:#9cc3ea; --water:#6db3e3; --ok:#7cd09c; --ok-bg:#16301f; --bad:#f2a49c; --bad-bg:#3a1a17; --wait:#f0c26a; --wait-bg:#33280f; --chip:#222c36; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+main{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:38px}
+h1,h2{font-family:var(--display);color:var(--navy);text-wrap:balance;margin:0;line-height:1.25}
+h1{font-size:1.9rem} h2{font-size:1.3rem}
+h3{margin:0;font-size:1rem;font-weight:600}
+.eyebrow{font:500 .75rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--water)}
+header{display:flex;flex-direction:column;gap:10px}
+header p{margin:0;color:var(--muted);max-width:66ch}
+section{display:flex;flex-direction:column;gap:14px}
+section>p{margin:0;max-width:70ch}
+.explain{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.card p{margin:0}
+.tag{font:600 .72rem/1 var(--mono);color:var(--water);letter-spacing:.04em}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:.9rem}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{font:600 .72rem/1.2 var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+td.id{font:500 .8rem var(--mono);color:var(--muted);white-space:nowrap}
+td.box{width:28px;text-align:center}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--water)}
+code{font:.84em var(--mono);background:var(--chip);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.path{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.path code{background:none;padding:0;font-size:.82rem;flex:1;min-width:0}
+.path button{font:600 .78rem var(--body);border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:5px;padding:5px 10px;cursor:pointer}
+.path button:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+.msg{font:.82rem var(--mono);color:var(--bad);background:var(--bad-bg);padding:1px 5px;border-radius:3px}
+.good{color:var(--ok);font-weight:600}
+.note{border-left:3px solid var(--wait);background:var(--wait-bg);padding:12px 14px;border-radius:0 6px 6px 0}
+.note p{margin:0} .note p+p{margin-top:6px}
+ol.setup{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+a{color:var(--water)}
+</style>
+
+<main>
+<header>
+  <span class="eyebrow">FIMeval · manual test guide · 2026-11-05</span>
+  <h1>Shapefile guard and folder/.zip upload</h1>
+  <p>What BE49, FE42 and FE43 do and how to test them, in two rounds. The checkboxes are only for your own tracking while you test; they aren't saved anywhere. At the end are short checks for FE63 and FE58, which are also ready to test.</p>
+</header>
+
+<section>
+  <h2>What each one is</h2>
+  <div class="explain">
+    <div class="card">
+      <span class="tag">BE49 · shapefile guard (server)</span>
+      <p>A shapefile is several files that only work together: <code>.shp</code> (shapes), <code>.shx</code> (index), <code>.dbf</code> (attributes) and <code>.prj</code> (coordinate system). In October, Dipsikha uploaded only the <code>.shp</code>. The server accepted it, and the run then crashed partway through with a cryptic <code>SHAPE_RESTORE_SHX</code> error.</p>
+      <p>Now the server rejects an incomplete bundle at upload, and again when the run is submitted (which also catches a part that failed to upload). It names the missing parts: <span class="msg">shapefile bundle incomplete — missing .shx, .dbf</span>. The worker can also rebuild a missing <code>.shx</code> on its own instead of failing.</p>
+    </div>
+    <div class="card">
+      <span class="tag">FE42 · candidates from a folder or .zip</span>
+      <p>The candidate drop area accepts a whole <b>folder</b> (via a new "browse folder" link, or by dragging the folder in) and <b>.zip</b> files. The app takes every <code>.tif</code>/<code>.tiff</code> inside as a candidate and lists anything else it skipped. The zip is unpacked in the browser, so the server still receives plain GeoTIFFs. The existing size and "_BM" naming checks still apply.</p>
+    </div>
+    <div class="card">
+      <span class="tag">FE43 · AOI shapefile from a folder or .zip</span>
+      <p>The AOI boundary drop area accepts a folder or .zip as well. The wizard checks the bundle in the browser: until <code>.shp</code>, <code>.shx</code>, <code>.dbf</code> and <code>.prj</code> are all present, it shows <span class="msg">Bundle incomplete — missing .prj</span> and you can't continue. Mac junk files (<code>__MACOSX</code>, <code>.DS_Store</code>) are ignored without comment.</p>
+    </div>
+  </div>
+  <p>The browser check (FE43) normally catches an incomplete bundle before the server sees it. That's why BE49 is tested first, on its own, so you can see the server's message.</p>
+</section>
+
+<section>
+  <h2>Test files</h2>
+  <p>I copied your FIMsim <code>AOI_1</code> shapefile into a new folder and made complete and broken versions of it. Open this path in the Windows file picker:</p>
+  <div class="path"><code id="winpath">\\wsl.localhost\tethysdash\home\rragh\tethysdev\fimeval-test-inputs</code><button type="button" id="copybtn">Copy</button></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>File or folder</th><th>What's in it</th></tr></thead>
+    <tbody>
+      <tr><td><code>aoi_complete_folder</code> / <code>aoi_complete.zip</code></td><td>All five parts (.shp .shx .dbf .prj .cpg)</td></tr>
+      <tr><td><code>aoi_shp_only_folder</code></td><td>Only <code>AOI_1.shp</code>, which is Dipsikha's case</td></tr>
+      <tr><td><code>aoi_missing_shx_dbf_folder</code></td><td><code>.shp</code> + <code>.prj</code></td></tr>
+      <tr><td><code>aoi_missing_prj.zip</code></td><td>Everything except <code>.prj</code></td></tr>
+      <tr><td><code>aoi_mac_style.zip</code></td><td>A complete bundle inside a subfolder, plus <code>.DS_Store</code> and <code>__MACOSX</code> junk</td></tr>
+      <tr><td><code>broken.zip</code></td><td>A text file named <code>.zip</code></td></tr>
+    </tbody>
+  </table></div>
+  <p><code>AOI_1</code> is a FIMsim area, so it probably doesn't overlap your FIMeval benchmarks. It's fine for every check that stops before the run. For a full AOI run that should finish, use your usual AOI shapefile. For candidate folders and zips, use your own candidate rasters (on Windows: right-click the files, then Send to → Compressed (zipped) folder).</p>
+</section>
+
+<section>
+  <h2>Before you start</h2>
+  <div class="note">
+    <p><b>BE49 and FE42/43 were built in mid-October on an older <code>main</code>.</b> Each round needs a local test branch that puts them on top of today's <code>main</code>. Tell me <b>"set up round 1"</b> (or round 2) and I'll build the branch and rebuild the frontend, then tell you when it's ready.</p>
+    <p>BE49 changes the worker's startup settings, so restart all three services after switching branches.</p>
+  </div>
+  <ol class="setup">
+    <li><code>./start_scheduler.sh</code></li>
+    <li><code>./start_worker.sh</code></li>
+    <li><code>tethys manage start</code>, then open the portal in an incognito window</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Round 1: BE49 on its own</h2>
+  <p>Branch: <code>main</code> + BE49. In this round the browser still only asks for a <code>.shp</code>, so an incomplete bundle reaches the server. In every case, choose the <b>AOI</b> method in the wizard.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th>#</th><th>Do this</th><th>Expect</th></tr></thead>
+    <tbody>
+      <tr><td class="box"><input type="checkbox" id="r1-1" aria-label="Round 1 case 1 done"></td><td class="id">1.1</td><td>Add <code>AOI_1.shp</code> from <code>aoi_shp_only_folder</code> and start the upload</td><td>Upload stops with <span class="msg">shapefile bundle incomplete — missing .shx, .dbf, .prj</span>. No run appears in the Runs list.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="r1-2" aria-label="Round 1 case 2 done"></td><td class="id">1.2</td><td>Add both files from <code>aoi_missing_shx_dbf_folder</code></td><td><span class="msg">… missing .shx, .dbf</span></td></tr>
+      <tr><td class="box"><input type="checkbox" id="r1-3" aria-label="Round 1 case 3 done"></td><td class="id">1.3</td><td>Add all five files from <code>aoi_complete_folder</code></td><td><span class="good">Upload goes through</span> and the run is queued. It may then fail on "no overlap", which is fine because AOI_1 is a FIMsim area.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="r1-4" aria-label="Round 1 case 4 done"></td><td class="id">1.4</td><td>Full AOI run with your usual AOI shapefile (all parts)</td><td><span class="good">Run completes</span> as before.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="r1-5" aria-label="Round 1 case 5 done"></td><td class="id">1.5</td><td>A normal Full-domain run (no shapefile)</td><td>Unchanged, and completes.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Round 2: folder and .zip upload</h2>
+  <p>Branch: <code>main</code> + BE49 + FE42/43. The drop areas now say "Drop … a folder or a .zip here", with "browse files" and "browse folder" links.</p>
+  <h3>Candidate rasters (any method)</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th>#</th><th>Do this</th><th>Expect</th></tr></thead>
+    <tbody>
+      <tr><td class="box"><input type="checkbox" id="c1" aria-label="Candidate case 1 done"></td><td class="id">C1</td><td>"browse folder" and pick a folder with 2 candidate <code>.tif</code>s and one other file (e.g. a <code>.txt</code> or <code>.aux.xml</code>)</td><td>2 candidate chips, plus a note: <span class="msg">Ignored 1 entry that isn't .tif/.tiff: …</span></td></tr>
+      <tr><td class="box"><input type="checkbox" id="c2" aria-label="Candidate case 2 done"></td><td class="id">C2</td><td>Drag the same folder onto the drop area</td><td>Same result as C1.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="c3" aria-label="Candidate case 3 done"></td><td class="id">C3</td><td>Pick a <code>.zip</code> of 2 candidate <code>.tif</code>s</td><td>"Extracting…" briefly, then 2 chips named after the files inside.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="c4" aria-label="Candidate case 4 done"></td><td class="id">C4</td><td>Pick <code>broken.zip</code></td><td>No chips; the note lists <code>broken.zip</code> as ignored.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="c5" aria-label="Candidate case 5 done"></td><td class="id">C5</td><td>Pick a single <code>.tif</code> the normal way</td><td>Works exactly as before.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="c6" aria-label="Candidate case 6 done"></td><td class="id">C6</td><td>Put a <code>…_BM.tif</code> in the candidate folder/zip</td><td>The existing "_BM" naming error still appears and blocks Next.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="c7" aria-label="Candidate case 7 done"></td><td class="id">C7</td><td>Run an evaluation with candidates added from a zip</td><td><span class="good">Run completes</span>; Input Files shows the original names.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>AOI boundary (AOI method)</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th>#</th><th>Do this</th><th>Expect</th></tr></thead>
+    <tbody>
+      <tr><td class="box"><input type="checkbox" id="a1" aria-label="AOI case 1 done"></td><td class="id">A1</td><td>Pick <code>aoi_complete.zip</code></td><td>5 chips (AOI_1.shp …), no warning, and you can continue.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="a2" aria-label="AOI case 2 done"></td><td class="id">A2</td><td>"browse folder", then pick <code>aoi_complete_folder</code></td><td>Same as A1.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="a3" aria-label="AOI case 3 done"></td><td class="id">A3</td><td>Pick <code>aoi_missing_prj.zip</code></td><td>Red <span class="msg">Bundle incomplete — missing .prj</span>, and you can't continue.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="a4" aria-label="AOI case 4 done"></td><td class="id">A4</td><td>Pick the <code>aoi_missing_shx_dbf_folder</code> folder</td><td><span class="msg">… missing .shx, .dbf</span>, blocked.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="a5" aria-label="AOI case 5 done"></td><td class="id">A5</td><td>Pick <code>aoi_mac_style.zip</code></td><td>5 chips only; <code>.DS_Store</code> and <code>__MACOSX</code> don't appear and aren't reported.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="a6" aria-label="AOI case 6 done"></td><td class="id">A6</td><td>Before any AOI file, look at the hint</td><td>Grey hint: "A shapefile is a bundle: .shp, .shx, .dbf and .prj are all required."</td></tr>
+      <tr><td class="box"><input type="checkbox" id="a7" aria-label="AOI case 7 done"></td><td class="id">A7</td><td>Full AOI run with your own AOI shapefile, zipped</td><td><span class="good">Run completes.</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>Known limit: the zip is unpacked in the browser's memory, so a multi-GB zip of candidates will be slow or may fail. Nested zips (a zip inside a zip) are skipped and listed, not opened.</p>
+</section>
+
+<section>
+  <h2>Also ready to test: FE63 and FE58</h2>
+  <p>Both were built today and aren't committed. They sit on their own branches (<code>feat/fe63-counts-first</code> and <code>feat/fe58-be48-delete-run</code>); I'll combine them into one test branch when you're ready.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th>#</th><th>Do this</th><th>Expect</th></tr></thead>
+    <tbody>
+      <tr><td class="box"><input type="checkbox" id="f63-1" aria-label="FE63 case 1 done"></td><td class="id">FE63</td><td>Open any finished run and look at the metrics table</td><td>Rows start TP, FP, FN, TN, then CSI, then the other scores in their usual order.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="f63-2" aria-label="FE63 case 2 done"></td><td class="id">FE63</td><td>Open a finished bootstrap run</td><td>Same order; each bootstrap median stays on its own row; the box plots are unchanged.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="f58-1" aria-label="FE58 case 1 done"></td><td class="id">FE58</td><td>Click the × on a finished run, then Cancel</td><td>The confirm box closes and nothing changes. Running runs have no ×.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="f58-2" aria-label="FE58 case 2 done"></td><td class="id">FE58</td><td>Open a run, click its ×, then Delete</td><td>It disappears from the list and the right pane goes back to New Evaluation.</td></tr>
+      <tr><td class="box"><input type="checkbox" id="f58-3" aria-label="FE58 case 3 done"></td><td class="id">FE58</td><td>Re-evaluate a run, then delete one of the two</td><td>The other still opens, and its Input Files and Re-evaluate still work, because the shared upload is kept.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note">
+    <p><b>Decision needed for FE58:</b> run numbers are positions in your list (oldest = #1). Deleting #2 makes the old #3 show as #2. The fix is to save each run's number when it's submitted, about 2 h; older runs would keep their current numbers. Should I add that?</p>
+  </div>
+</section>
+</main>
+
+<script>
+(function(){
+  var btn=document.getElementById('copybtn'), path=document.getElementById('winpath');
+  btn.addEventListener('click',function(){
+    var text=path.textContent;
+    function selectIt(){var r=document.createRange();r.selectNodeContents(path);var s=window.getSelection();s.removeAllRanges();s.addRange(r);btn.textContent='Selected — press Ctrl+C';}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy'},1600)},selectIt);
+    } else selectIt();
+  });
+  var boxes=document.querySelectorAll('input[type=checkbox]');
+  var saved={};
+  try{saved=JSON.parse(localStorage.getItem('fimeval-test-guide')||'{}')}catch(e){}
+  boxes.forEach(function(b){
+    if(saved[b.id]) b.checked=true;
+    b.addEventListener('change',function(){
+      saved[b.id]=b.checked;
+      try{localStorage.setItem('fimeval-test-guide',JSON.stringify(saved))}catch(e){}
+    });
+  });
+})();
+</script>
