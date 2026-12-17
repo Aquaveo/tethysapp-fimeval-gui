@@ -13,6 +13,7 @@
     "sync-docs": "node scripts/sync-docs.mjs"
   },
   "dependencies": {
+    "@zip.js/zip.js": "^2.18.2",
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.6",
     "maplibre-gl": "^6.1.0",
