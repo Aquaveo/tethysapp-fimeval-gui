@@ -23,6 +23,29 @@ def _emit_success_outputs(output_dir):
         f.write('Metrics,candidate_0\nCSI_values,0.5\n')
 
 
+class TestWorkerEnvironment(unittest.TestCase):
+    """BE49: the worker opens the AOI shapefile with GDAL; SHAPE_RESTORE_SHX=YES
+    lets GDAL rebuild a missing/corrupt .shx index instead of failing the run.
+    Set at import of the job-type module so it holds however the worker is
+    launched (start_worker.sh, or a bare dask-worker)."""
+
+    def _reload(self):
+        import importlib
+        from tethysapp.fimeval_gui.job_types import evaluate_fim
+        importlib.reload(evaluate_fim)
+
+    def test_shape_restore_shx_enabled_on_import(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('SHAPE_RESTORE_SHX', None)
+            self._reload()
+            self.assertEqual(os.environ.get('SHAPE_RESTORE_SHX'), 'YES')
+
+    def test_explicit_deployment_value_is_kept(self):
+        with patch.dict(os.environ, {'SHAPE_RESTORE_SHX': 'NO'}):
+            self._reload()
+            self.assertEqual(os.environ.get('SHAPE_RESTORE_SHX'), 'NO')
+
+
 class TestRegistry(unittest.TestCase):
     def test_evaluate_fim_in_registry(self):
         from tethysapp.fimeval_gui.job_types import REGISTRY

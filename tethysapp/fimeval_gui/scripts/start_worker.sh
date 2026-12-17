@@ -24,6 +24,11 @@ export PYTHONUNBUFFERED=1
 # evaluation failure. Turning it off removes that whole failure class.
 export PROJ_NETWORK=OFF
 
+# Rebuild a missing/corrupt shapefile .shx index instead of failing the run
+# (BE49). Also set at import in job_types/evaluate_fim.py; kept here so the
+# worker's environment is visible in one place alongside PROJ_NETWORK.
+export SHAPE_RESTORE_SHX=YES
+
 SCHEDULER="${FIMEVAL_SCHEDULER:-tcp://127.0.0.1:8786}"
 WORKERS="${FIMEVAL_WORKERS:-2}"
 THREADS="${FIMEVAL_THREADS:-1}"

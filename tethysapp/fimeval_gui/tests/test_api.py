@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import boto3
 from botocore.exceptions import ClientError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase
 from moto import mock_aws
 from tethys_sdk.testing import TethysTestCase
 
@@ -71,13 +72,14 @@ class TestUploadEndpoint(TethysTestCase):
         shp = SimpleUploadedFile('aoi.shp', b'shp', content_type='application/octet-stream')
         shx = SimpleUploadedFile('aoi.shx', b'shx', content_type='application/octet-stream')
         dbf = SimpleUploadedFile('aoi.dbf', b'dbf', content_type='application/octet-stream')
+        prj = SimpleUploadedFile('aoi.prj', b'prj', content_type='application/octet-stream')
         response = self.client.post(
             '/apps/fimeval-gui/api/upload/',
-            {'benchmark': benchmark, 'candidates': [candidate], 'boundary': [shp, shx, dbf]},
+            {'benchmark': benchmark, 'candidates': [candidate], 'boundary': [shp, shx, dbf, prj]},
         )
         self.assertEqual(response.status_code, 200)
         body = json.loads(response.content)
-        self.assertEqual(len(body['boundary_keys']), 3)
+        self.assertEqual(len(body['boundary_keys']), 4)
         upload_id = body['upload_id']
         user_id = str(self.user.id)
         s3 = boto3.client('s3', region_name='us-east-1')
@@ -116,6 +118,21 @@ class TestUploadEndpoint(TethysTestCase):
             {'benchmark': benchmark, 'candidates': [candidate], 'boundary': [shx, dbf]},
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_upload_boundary_incomplete_bundle_names_missing_parts(self):
+        # BE49: a lone .shp (Dipsikha's case) is rejected here, not on the worker.
+        benchmark = SimpleUploadedFile('benchmark.tif', b'b', content_type='image/tiff')
+        candidate = SimpleUploadedFile('candidate.tif', b'c', content_type='image/tiff')
+        shp = SimpleUploadedFile('aoi.shp', b'x', content_type='application/octet-stream')
+        response = self.client.post(
+            '/apps/fimeval-gui/api/upload/',
+            {'benchmark': benchmark, 'candidates': [candidate], 'boundary': [shp]},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            json.loads(response.content)['error'],
+            'shapefile bundle incomplete — missing .shx, .dbf, .prj',
+        )
 
     def test_upload_rejects_non_raster_benchmark(self):
         benchmark = SimpleUploadedFile('benchmark.png', b'data', content_type='image/png')
@@ -644,17 +661,21 @@ class TestSubmitEndpoint(TethysTestCase):
         )
         self.assertEqual(response.status_code, 202)
 
-    def _put_boundary_shp(self, upload_id):
+    def _put_boundary_bundle(self, upload_id, exts=('.shp', '.shx', '.dbf', '.prj'), empty=()):
+        # BE49: a usable AOI bundle is all four parts, each non-empty. *empty*
+        # names parts to store as 0-byte objects (a failed presigned PUT).
         user_id = str(self.user.id)
-        boto3.client('s3', region_name='us-east-1').put_object(
-            Bucket=BUCKET,
-            Key=f'uploads/{user_id}/{upload_id}/boundary/aoi.shp',
-            Body=b'shp',
-        )
+        s3 = boto3.client('s3', region_name='us-east-1')
+        for ext in exts:
+            s3.put_object(
+                Bucket=BUCKET,
+                Key=f'uploads/{user_id}/{upload_id}/boundary/aoi{ext}',
+                Body=b'' if ext in empty else b'x',
+            )
 
     def test_submit_accepts_aoi_with_shapefile(self):
         self._put_upload('u_aoi')
-        self._put_boundary_shp('u_aoi')
+        self._put_boundary_bundle('u_aoi')
         response = self.client.post(
             '/apps/fimeval-gui/api/jobs/',
             data=json.dumps({'upload_id': 'u_aoi', 'method': 'AOI'}),
@@ -670,6 +691,36 @@ class TestSubmitEndpoint(TethysTestCase):
             content_type='application/json',
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_submit_aoi_incomplete_bundle_returns_400_naming_parts(self):
+        # BE49: only the .shp landed (the API is callable without the SPA).
+        self._put_upload('u_aoi3')
+        self._put_boundary_bundle('u_aoi3', exts=('.shp',))
+        response = self.client.post(
+            '/apps/fimeval-gui/api/jobs/',
+            data=json.dumps({'upload_id': 'u_aoi3', 'method': 'AOI'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            json.loads(response.content)['error'],
+            'shapefile bundle incomplete — missing .shx, .dbf, .prj',
+        )
+
+    def test_submit_aoi_empty_sidecar_returns_400(self):
+        # BE49: all four keys exist but a presigned PUT failed and left .shx empty.
+        self._put_upload('u_aoi4')
+        self._put_boundary_bundle('u_aoi4', empty=('.shx',))
+        response = self.client.post(
+            '/apps/fimeval-gui/api/jobs/',
+            data=json.dumps({'upload_id': 'u_aoi4', 'method': 'AOI'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            json.loads(response.content)['error'],
+            'shapefile bundle incomplete — missing .shx',
+        )
 
     def test_submit_rejects_missing_upload_id(self):
         response = self.client.post(
@@ -2095,13 +2146,13 @@ class TestPresignEndpoint(TethysTestCase):
         response = self._post({
             'benchmark': 'b.tif',
             'candidates': ['c0.tif'],
-            'boundary': ['aoi.shp', 'aoi.dbf', 'aoi.prj'],
+            'boundary': ['aoi.shp', 'aoi.shx', 'aoi.dbf', 'aoi.prj'],
         })
         self.assertEqual(response.status_code, 200)
         body = json.loads(response.content)
         by_field = self._targets_by_field(body)
         names = sorted(t['key'].rsplit('/', 1)[-1] for t in by_field['boundary'])
-        self.assertEqual(names, ['aoi.dbf', 'aoi.prj', 'aoi.shp'])
+        self.assertEqual(names, ['aoi.dbf', 'aoi.prj', 'aoi.shp', 'aoi.shx'])
         for t in by_field['boundary']:
             self.assertIn('/boundary/', t['key'])
 
@@ -2131,6 +2182,20 @@ class TestPresignEndpoint(TethysTestCase):
             'boundary': ['aoi.shp', 'aoi.exe'],
         })
         self.assertEqual(response.status_code, 400)
+
+    def test_boundary_incomplete_bundle_names_missing_parts(self):
+        # BE49: the SPA uploads via presign, so this is where Dipsikha's lone
+        # .shp must be stopped.
+        response = self._post({
+            'benchmark': 'b.tif',
+            'candidates': ['c0.tif'],
+            'boundary': ['aoi.shp', 'aoi.dbf'],
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            json.loads(response.content)['error'],
+            'shapefile bundle incomplete — missing .shx, .prj',
+        )
 
     def test_missing_benchmark_returns_400(self):
         response = self._post({'candidates': ['c0.tif']})
@@ -2439,3 +2504,49 @@ class TestListJobsEndpoint(TethysTestCase):
     def test_put_not_allowed(self):
         resp = self.client.put(self.URL)
         self.assertEqual(resp.status_code, 405)
+
+
+class TestMissingShapefileParts(SimpleTestCase):
+    """BE49: ``_missing_shapefile_parts`` names which of the four required
+    shapefile parts (.shp/.shx/.dbf/.prj, sharing the .shp's stem) are absent,
+    so every entry point can reject an incomplete AOI bundle with a message
+    the user can act on. Pure function; no storage involved."""
+
+    def _missing(self, names):
+        from tethysapp.fimeval_gui.controllers import _missing_shapefile_parts
+        return _missing_shapefile_parts(names)
+
+    def test_complete_bundle_has_nothing_missing(self):
+        self.assertEqual(self._missing(['aoi.shp', 'aoi.shx', 'aoi.dbf', 'aoi.prj']), [])
+
+    def test_shp_alone_is_missing_the_three_sidecars_in_order(self):
+        # Dipsikha's 2026-10-08 case: only the .shp uploaded.
+        self.assertEqual(self._missing(['aoi.shp']), ['.shx', '.dbf', '.prj'])
+
+    def test_missing_prj_only(self):
+        self.assertEqual(self._missing(['aoi.shp', 'aoi.shx', 'aoi.dbf']), ['.prj'])
+
+    def test_sidecars_without_shp_are_missing_the_shp(self):
+        self.assertEqual(self._missing(['aoi.shx', 'aoi.dbf', 'aoi.prj']), ['.shp'])
+
+    def test_sidecar_with_a_different_stem_counts_as_missing(self):
+        self.assertEqual(
+            self._missing(['aoi.shp', 'other.shx', 'aoi.dbf', 'aoi.prj']), ['.shx'],
+        )
+
+    def test_extension_and_stem_matching_is_case_insensitive(self):
+        self.assertEqual(self._missing(['AOI.SHP', 'aoi.shx', 'Aoi.DBF', 'aoi.prj']), [])
+
+    def test_optional_sidecars_are_ignored(self):
+        self.assertEqual(
+            self._missing(['aoi.shp', 'aoi.shx', 'aoi.dbf', 'aoi.prj', 'aoi.cpg', 'aoi.sbn']),
+            [],
+        )
+
+    def test_accepts_full_storage_keys(self):
+        # Submit checks object keys, not bare filenames.
+        keys = [f'uploads/7/u1/boundary/aoi{e}' for e in ('.shp', '.shx', '.dbf', '.prj')]
+        self.assertEqual(self._missing(keys), [])
+
+    def test_empty_list_is_missing_everything(self):
+        self.assertEqual(self._missing([]), ['.shp', '.shx', '.dbf', '.prj'])

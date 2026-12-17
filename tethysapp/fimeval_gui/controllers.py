@@ -152,6 +152,37 @@ def api_basemaps(request):
 
 # Components of an ESRI shapefile bundle (only used by the AOI method).
 ALLOWED_BOUNDARY_EXT = {'.shp', '.shx', '.dbf', '.prj', '.cpg', '.sbn', '.sbx', '.qpj'}
+# The parts without which GDAL/geopandas cannot open the shapefile (BE49). A
+# bundle is only usable if all four share one stem.
+REQUIRED_SHAPEFILE_EXT = ('.shp', '.shx', '.dbf', '.prj')
+
+
+def _missing_shapefile_parts(names):
+    """Return the required shapefile parts absent from *names* (filenames or
+    storage keys), in ``REQUIRED_SHAPEFILE_EXT`` order; ``[]`` for a complete
+    bundle. Sidecars must share the ``.shp``'s stem (case-insensitive); optional
+    parts such as ``.cpg`` are ignored. Without any ``.shp`` there is no stem
+    to match, so the other parts are checked by extension alone.
+    """
+    stems_by_ext = {}
+    for name in names:
+        stem, ext = os.path.splitext(os.path.basename(name))
+        stems_by_ext.setdefault(ext.lower(), set()).add(stem.lower())
+    shp_stems = stems_by_ext.get('.shp', set())
+    missing = []
+    for ext in REQUIRED_SHAPEFILE_EXT:
+        stems = stems_by_ext.get(ext, set())
+        if not stems or (shp_stems and not stems & shp_stems):
+            missing.append(ext)
+    return missing
+
+
+def _shapefile_bundle_error(names):
+    """User-facing 400 message for an incomplete bundle, or None if complete."""
+    missing = _missing_shapefile_parts(names)
+    if not missing:
+        return None
+    return 'shapefile bundle incomplete — missing ' + ', '.join(missing)
 
 def _env_int(name, default):
     """Read a positive int from the environment, falling back to *default* when
@@ -327,10 +358,9 @@ def api_upload(request):
             err = _validate_upload(f, ALLOWED_BOUNDARY_EXT)
             if err:
                 return JsonResponse({'error': err}, status=400)
-        if not any(os.path.splitext(f.name)[1].lower() == '.shp' for f in boundary_files):
-            return JsonResponse(
-                {'error': 'shapefile bundle must include a .shp file'}, status=400,
-            )
+        err = _shapefile_bundle_error([f.name for f in boundary_files])
+        if err:
+            return JsonResponse({'error': err}, status=400)
 
     upload_id = str(uuid.uuid4())
     user_id = str(request.user.id)
@@ -427,10 +457,9 @@ def api_upload_presign(request):
             err = _validate_filename(name, ALLOWED_BOUNDARY_EXT)
             if err:
                 return JsonResponse({'error': err}, status=400)
-        if not any(os.path.splitext(n)[1].lower() == '.shp' for n in boundary):
-            return JsonResponse(
-                {'error': 'shapefile bundle must include a .shp file'}, status=400,
-            )
+        err = _shapefile_bundle_error(boundary)
+        if err:
+            return JsonResponse({'error': err}, status=400)
 
     user_id = str(request.user.id)
     storage = _get_storage()
@@ -602,9 +631,10 @@ def _contingency_cog_src(user_id, upload_id, run_id=None):
 def api_jobs_submit(request):
     """POST ``{upload_id, method}``: submit a FIMeval evaluation as a Dask job.
 
-    Validates the method and that the upload exists (and, for AOI, that a ``.shp``
-    is present), then creates and executes a DaskJob. Returns ``{job_id, status}``
-    (202). 400 on bad input, 404 unknown upload, 503 if storage/scheduler is down.
+    Validates the method and that the upload exists (and, for AOI, that a complete
+    shapefile bundle is present, BE49), then creates and executes a DaskJob.
+    Returns ``{job_id, status}`` (202). 400 on bad input, 404 unknown upload,
+    503 if storage/scheduler is down.
 
     GET lists the requesting user's jobs (for the Runs list) — see ``_list_user_jobs``.
     """
@@ -673,14 +703,15 @@ def api_jobs_submit(request):
             {'error': 'upload incomplete — please re-upload'}, status=400,
         )
     if method == 'AOI':
-        has_shp = any(
-            f'{prefix}boundary/' in k and k.endswith('.shp') and size > 0
-            for k, size in sizes.items()
-        )
-        if not has_shp:
-            return JsonResponse(
-                {'error': 'AOI requires a shapefile (.shp + sidecars)'}, status=400,
-            )
+        # BE49: all four shapefile parts must have landed non-empty; a 0-byte
+        # part is a failed presigned PUT and counts as missing.
+        boundary_keys = [
+            k for k, size in sizes.items()
+            if k.startswith(f'{prefix}boundary/') and size > 0
+        ]
+        err = _shapefile_bundle_error(boundary_keys)
+        if err:
+            return JsonResponse({'error': err}, status=400)
 
     # Guard against a job too large for the worker to process, and offer a
     # downsample path when it is. The working set is estimated post-uniformization
