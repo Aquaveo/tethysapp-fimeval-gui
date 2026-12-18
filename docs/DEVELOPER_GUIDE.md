@@ -75,9 +75,10 @@ history, not required reading.
 | Role | Who / how to reach | What they do for this app |
 |------|-------------------|---------------------------|
 | Aquaveo project lead / architect | Nathan Swain (GitHub `swainn`) | Reviews and **merges** PRs (the developer does not merge their own), sets priorities |
-| CIROH portal / DevOps | Giovanni ("Gio", GitHub `romer8`) | Builds and deploys the app to the CIROH portal; owns the Kubernetes/Helm deployment and the Dask cluster there |
+| FIMeval developer | Yue Sun, from the new year (2027). Nathan covers until then. Reshma Raghavan built the app until 2026-12-17 | Builds the app: tickets, PRs, this guide |
+| CIROH portal / DevOps | Giovanni ("Gio", GitHub `romer8`), handing over to James Dolinar | Builds and deploys the app to the CIROH portal; owns the Kubernetes/Helm deployment and the Dask cluster there |
 | Science owners (SDML lab, Univ. of Alabama) | See README "Contact" | Own the fimeval library, the methods and the metrics; test the app and file feature requests |
-| FIMbench developer | ‹fill in› | Owns the FIMbench app that hands benchmarks to FIMeval (§3) |
+| FIMbench developer | Reshma Raghavan until 2026-12-17; Supath is the technical contact from January 2027 | Owns the FIMbench app that hands benchmarks to FIMeval (§3) |
 
 ### Where things live
 
