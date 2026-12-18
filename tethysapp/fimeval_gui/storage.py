@@ -7,6 +7,13 @@ from botocore.exceptions import ClientError
 
 S3_KEY_PREFIX = os.environ.get('FIMEVAL_S3_KEY_PREFIX', '')
 
+# S3 DeleteObjects accepts at most 1000 keys per request.
+_DELETE_BATCH = 1000
+
+
+class StorageDeleteError(Exception):
+    """Raised when S3 reports that some keys could not be deleted."""
+
 
 class S3Storage:
     """Thin boto3 wrapper over a single S3/MinIO bucket.
@@ -63,6 +70,20 @@ class S3Storage:
             for obj in page.get('Contents', []):
                 keys.append(obj['Key'])
         return keys
+
+    def delete_keys(self, keys: list[str]) -> None:
+        """Delete *keys* in batches; raise ``StorageDeleteError`` naming any key
+        S3 failed to delete (DeleteObjects reports per-key errors, not an HTTP error)."""
+        failed = []
+        for i in range(0, len(keys), _DELETE_BATCH):
+            batch = keys[i:i + _DELETE_BATCH]
+            resp = self._client.delete_objects(
+                Bucket=self._bucket,
+                Delete={'Objects': [{'Key': k} for k in batch], 'Quiet': True},
+            )
+            failed.extend(e.get('Key') for e in resp.get('Errors', []))
+        if failed:
+            raise StorageDeleteError(f'could not delete {len(failed)} object(s), e.g. {failed[0]}')
 
     def list_prefix_with_sizes(self, prefix: str) -> list[tuple[str, int]]:
         """Return ``(key, size_bytes)`` for every object under ``prefix``

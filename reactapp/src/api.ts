@@ -259,6 +259,17 @@ export async function fetchJobs(): Promise<Job[]> {
   return (await response.json()).jobs as Job[];
 }
 
+// FE58: delete a finished run (BE48 purges its outputs, and its inputs when no
+// other run shares them). Errors carry the server's message (e.g. 409 while running).
+export async function deleteJob(jobId: number): Promise<void> {
+  const response = await fetch(`${API_BASE}/jobs/${jobId}/`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: { 'X-CSRFToken': await csrfToken() },
+  });
+  if (!response.ok) return parseError(response);
+}
+
 export interface OutputFile {
   name: string;
   key: string;
